@@ -1,0 +1,34 @@
+name: گزارش مشکل
+description: مشکلات پخش، چت، دانلود یا نصب وادانا پلاس
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "این گزارش عمومی است. لینک جلسه، نام افراد، محتوای کلاس و اطلاعات ورود را وارد نکنید."
+  - type: input
+    id: extension-version
+    attributes:
+      label: نسخهٔ افزونه
+      placeholder: 2.2.6
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: مرورگر و نسخه
+      placeholder: 'Edge ۱۴۳ در Windows'
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: مراحل تکرار مشکل
+      description: اگر مشکل مربوط به پخش است، نوع کلاس، سرعت، روش پخش صوت و زمان تقریبی رخ‌دادن را هم بنویسید.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: نتیجهٔ مشاهده‌شده و نتیجهٔ مورد انتظار
+    validations:
+      required: true

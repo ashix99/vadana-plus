@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const ctx={window:{},location:{origin:'https://example.ec.iau.ir'},URL,Blob,TextEncoder,Uint8Array,DataView};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension/downloads.js'),'utf8'),ctx);
+const api=ctx.window.VadanaDownloads;
+assert.equal(api.crc32(new TextEncoder().encode('123456789')),0xcbf43926);
+const file={ctID:5,documentDescriptor:{downloadUrl:'/download.pdf',theName:'درس.pdf',fileSize:'123'}};
+const outside={documentDescriptor:{downloadUrl:'https://external.example/file',theName:'no.pdf'}};
+const cycle={file,outside};cycle.self=cycle;const found=api.collectFiles(cycle,{same:file});assert.equal(found.length,1);assert.equal(found[0].ctID,5);
+(async()=>{const blob=api.zip([{name:'درس.pdf',bytes:new Uint8Array([1,2,3])},{name:'درس.pdf',bytes:new Uint8Array([4,5])}]);
+const bytes=new Uint8Array(await blob.arrayBuffer()),v=new DataView(bytes.buffer);assert.equal(v.getUint32(0,true),0x04034b50);assert.equal(v.getUint16(6,true),0x800);const footer=bytes.length-22;assert.equal(v.getUint32(footer,true),0x06054b50);assert.equal(v.getUint16(footer+10,true),2);assert.equal(api.safeName('../a/b?.pdf'),'_a_b_.pdf');
+console.log('PASS same-origin educational-file discovery/deduplication, CRC32, UTF-8 ZIP headers, duplicate names and safe export names');})().catch(e=>{console.error(e);process.exitCode=1});

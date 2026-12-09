@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const context={window:{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension/chat-search.js'),'utf8'),context);
+const n=context.window.VadanaChatSearch.normalize;
+assert.equal(n('كلاس علي'),'کلاس علی');
+assert.equal(n('می‌خواهم'),'میخواهم');
+assert.equal(n('سَلام'),'سلام');
+assert.equal(n('  ChatGPT   PLUS '),'chatgpt plus');
+assert.equal(n(''), '');
+assert.equal(n('[a-z]+'),'[a-z]+','query remains literal');
+console.log('PASS Persian/Arabic letter variants, ZWNJ, marks, spaces, Latin case and literal text');

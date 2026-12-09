@@ -1,0 +1,11 @@
+name: پیشنهاد قابلیت
+description: پیشنهاد یک تغییر برای وادانا پلاس
+labels: [enhancement]
+body:
+  - type: textarea
+    id: request
+    attributes:
+      label: چه قابلیتی لازم دارید؟
+      description: بنویسید در کدام بخش وادانا از آن استفاده می‌کنید و چه کاری را آسان‌تر می‌کند.
+    validations:
+      required: true

@@ -1,0 +1,155 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const root = path.join(__dirname, '..', 'extension');
+const vendor = fs.readFileSync(path.join(root, 'vendor/soundtouch.js'), 'utf8');
+const source = fs.readFileSync(path.join(root, 'player.js'), 'utf8');
+const timing = fs.readFileSync(path.join(root, 'playback-timing.js'), 'utf8');
+
+function harness(live = false, storageDisabled = false, enabled = true, audioMode='memory', withEngine=false, liveRoom=false) {
+  let now = 100000, pulls = 0, originalPackets = 0, mounted = false;
+  const listeners = {}, intervals = [];
+  const elements = new Map();
+  const element = () => ({
+    classList:{toggle(){}}, value: '1', disabled: false, textContent: '', isConnected: false,
+    attrs:{},setAttribute(k,v){this.attrs[k]=v;},getAttribute(k){return this.attrs[k]??null;},removeAttribute(k){delete this.attrs[k];}, addEventListener(k, cb) { this[k] = cb; },
+    querySelector(k) { if (!elements.has(k)) elements.set(k, element()); return elements.get(k); },
+    remove() { this.isConnected = false; }
+  });
+  const bar = element();
+  const rootClasses = new Set();
+  const mediaHandlers=new Map(),controllerEvents=new Map();
+  const mediaSession={playbackState:'none',setActionHandler(action,handler){if(handler)mediaHandlers.set(action,handler);else mediaHandlers.delete(action);}};
+  const c = {
+    mainStreamBaseTime: now, currentTime: 0, playState: 'play',
+    connectAudioMgr: {}, playbackMgr: {},
+    EVENTS:{PLAY_STATE_CHANGED:'playStateChanged'},
+    addListener(event,handler){controllerEvents.set(event,handler);},
+    removeListener(event,handler){if(controllerEvents.get(event)===handler)controllerEvents.delete(event);},
+    updateTimeDisplay(time) {
+      if (time !== undefined) this.mainStreamBaseTime = now - time * 1000;
+      this.currentTime = (now - this.mainStreamBaseTime) / 1000;
+    },
+    pause(paused) {
+      if (paused) this.updateTimeDisplay();
+      this.playState = paused ? 'pause' : 'play';
+      if (!paused) this.updateTimeDisplay(this.currentTime);
+      controllerEvents.get(this.EVENTS.PLAY_STATE_CHANGED)?.();
+    }
+  };
+  const originalClock = c.updateTimeDisplay;
+  const originalPull = () => { pulls++; };
+  const p = { lastVolumeLevel:1,setVolume(value){this.lastVolumeLevel=value/100;}, audioContext: { sampleRate: 22050 }, audioMixer: {
+    pull: originalPull, clear() {}, _worker: { onmessage() { originalPackets++; } }
+  } };
+  const factories=[];if(withEngine){p.audioScheduler={};p.isAudioPlayerInitialized=true;}
+  const fakeFactory=name=>({create(){factories.push(name);return {status:{rate:1,wantedRate:1,state:'native'},setRate(value){this.status.rate=this.status.wantedRate=value;return Promise.resolve();},destroy(){}};}});
+  const volumeView={playbackController:c,state:{lastVolumeLevel:100,iconState:'play'},onTogglePlayPause(){},setState(next){Object.assign(this.state,next);},volumeChangedSync(value){this.state.lastVolumeLevel=value;}};
+  bar.__reactInternalInstance$fixture = { stateNode: volumeView };
+  const toolbar = element();
+  const document = {
+    readyState: 'loading', documentElement: { classList: {
+      toggle(k, b) { b ? rootClasses.add(k) : rootClasses.delete(k); },
+      add(k) { rootClasses.add(k); }, remove(k) { rootClasses.delete(k); }
+    } },
+    body: { append(el) { el.isConnected = true; mounted = true; } },
+    querySelector(k) { if(k === '#playBar' && !live) return bar; if(liveRoom&&k.includes('#actionBar')) return toolbar; return null; },
+    querySelectorAll() { return []; },
+    createElement() { return toolbar; },
+    addEventListener(k, cb) { listeners[k] = cb; }
+    , removeEventListener() {}
+    , dispatchEvent() {}
+  };
+  const context = { window: {navigator:{mediaSession}}, document, Float32Array, Date: { now: () => now },
+    localStorage: { getItem() { if (storageDisabled) throw Error('blocked'); return null; }, setItem() { if (storageDisabled) throw Error('blocked'); } },
+    MutationObserver: class { observe() {} disconnect() {} },
+    setInterval(cb) { intervals.push(cb); return 1; }, clearInterval() {},
+    requestAnimationFrame(cb) { cb(); }, CustomEvent: class {constructor(type,options){this.type=type;this.detail=options?.detail;}}, console
+  };
+  vm.createContext(context); vm.runInContext(vendor, context); vm.runInContext(timing, context); vm.runInContext(source, context);
+  context.window.VadanaFastAudio=fakeFactory('memory');context.window.VadanaStreamingAudio=fakeFactory('streaming');context.window.VadanaOpusAudio=fakeFactory('opus');
+  let shortcutActions;
+  if(withEngine){
+    context.window.VadanaContentCuts={create:()=>({})};
+    context.window.VadanaSeekControls={create(options){shortcutActions=options.shortcutActions;return {sync(){},destroy(){}};}};
+  }
+  listeners['vadana-plus-audio-mode']({detail:audioMode});
+  listeners['vadana-plus-enabled']({detail:enabled});
+  function C() {}
+  C.PLAY_MODE_ONDEMAND = 'ondemand'; C.getNewInstance = () => ({ player: p });
+  const req = function () {};
+  req.c = { fixture: { exports: { default: C } } };
+  context.window.webpackJsonp = function (_, modules) { modules.fixture({}, {}, req); };
+  context.window.webpackJsonp([], { fixture() {} });
+  listeners.DOMContentLoaded();
+  function rate(value) {const input=toolbar.querySelector('[data-speed]');document.activeElement=input;input.value=String(value);input.change();}
+  return { c, p, factories, rate,mediaHandlers,mediaSession,get playIcon(){return volumeView.state.iconState;},shortcut:action=>shortcutActions[action](),get volumeIcon(){return volumeView.state.lastVolumeLevel;},input:toolbar.querySelector('[data-speed]'),reset:()=>toolbar.querySelector('[data-speed-reset]').click(), step:direction=>toolbar.querySelector(direction>0?'[data-speed-up]':'[data-speed-down]').click(),pulse:()=>intervals[0](), tick: delta => { now += delta; c.updateTimeDisplay(); },
+    advance: delta => { now += delta; },
+    diagnostics: () => context.window.VadanaPlus.diagnostics,
+    get pulls() { return pulls; }, get packets() { return originalPackets; },
+    get mounted() { return mounted; }, get connected(){return toolbar.isConnected;}, originalClock, originalPull,
+    destroy: () => context.window.VadanaPlus.destroy(),
+    SoundTouch: context.window.VadanaSoundTouch.SoundTouch };
+}
+
+// Audio timing/queue/seek regressions live in fast-audio.cjs. These checks
+// exercise the bundled DSP independently; they do not certify a real recording.
+for (const rate of [1, 1.2, 1.5, 2, 3]) {
+  const context = { window: {}, Float32Array };
+  vm.createContext(context); vm.runInContext(vendor, context);
+  const sr = 22050, output = [], st = new context.window.VadanaSoundTouch.SoundTouch();
+  st.stretch.setParameters(sr, 0, 0, 8); st.tempo = rate;
+  for (let pos = 0; pos < 12 * sr; pos += 4096) {
+    const n = Math.min(4096, 12 * sr - pos), stereo = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) stereo[2*i] = stereo[2*i+1] = .5 * Math.sin(2*Math.PI*440*(pos+i)/sr);
+    st.inputBuffer.putSamples(stereo, 0, n); st.process();
+    const frames = st.outputBuffer.frameCount, data = new Float32Array(frames * 2);
+    st.outputBuffer.receiveSamples(data, frames);
+    for (let i = 0; i < frames; i++) output.push(data[2*i]);
+  }
+  let crossings = 0;
+  for (let i = sr/2|0; i < output.length-1; i++) if (output[i] <= 0 && output[i+1] > 0) crossings++;
+  const hz = crossings / ((output.length-(sr/2|0))/sr);
+  assert.ok(Math.abs(hz-440)<8);
+  assert.ok(Math.abs(output.length/sr-12/rate)<.3);
+  console.log(`PASS isolated DSP ${rate}x: duration and pitch ${hz.toFixed(2)}Hz`);
+}
+assert.equal(harness(true).mounted, false, 'live meeting untouched');
+const liveUi=harness(true,false,true,'memory',false,true);
+assert.equal(liveUi.mounted,true,'live meeting mounts style toolbar without playback controller');
+assert.equal(liveUi.connected,true,'live toolbar stays connected');
+assert.equal(liveUi.mediaHandlers.size,0,'online rooms do not claim hardware play and pause');
+liveUi.destroy();
+assert.equal(liveUi.connected,false,'live toolbar can be removed without a page reload');
+assert.deepEqual(harness(false,false,true,'memory',true).factories,['memory'],'default complete-memory engine');
+assert.deepEqual(harness(false,false,true,'streaming',true).factories,['streaming'],'saved mode selects the actual streaming engine');
+assert.deepEqual(harness(false,false,true,'opus',true).factories,['opus'],'saved mode selects the low-memory Opus engine');
+const speed=harness(false,false,true,'memory',true);speed.rate('۲٫۵');assert.equal(speed.diagnostics().audio.rate,2.5);speed.step(1);assert.equal(speed.diagnostics().audio.rate,2.6);speed.step(-1);assert.equal(speed.diagnostics().audio.rate,2.5);speed.rate('2.55');assert.equal(speed.diagnostics().audio.rate,2.5);assert.equal(speed.input.getAttribute('aria-invalid'),'true');speed.rate('5');speed.step(1);assert.equal(speed.diagnostics().audio.rate,5);speed.rate('1');speed.step(-1);assert.equal(speed.diagnostics().audio.rate,.9);speed.rate('۰٫۵');assert.equal(speed.diagnostics().audio.rate,.5);speed.rate('.1');speed.step(-1);assert.equal(speed.diagnostics().audio.rate,.1);speed.rate('0');assert.equal(speed.diagnostics().audio.rate,.1);speed.input.value='2.';speed.pulse();assert.equal(speed.input.value,'2.','polling must not overwrite focused typing');speed.rate('٢,٥');assert.equal(speed.diagnostics().audio.rate,2.5);console.log('PASS decimal speed typing, Persian/Arabic digits, exact tenth buttons, bounds, invalid input and focused editing');
+speed.rate('5');speed.reset();assert.equal(speed.diagnostics().audio.rate,1);assert.equal(speed.input.value,'1');assert.notEqual(speed.input.getAttribute('aria-invalid'),'true');console.log('PASS multiplication button resets playback and edited input to 1x');
+speed.shortcut('speedUp');assert.equal(speed.diagnostics().audio.rate,1.1);speed.shortcut('speedDown');assert.equal(speed.diagnostics().audio.rate,1);
+speed.shortcut('volumeDown');assert.equal(speed.p.lastVolumeLevel,.95);assert.equal(speed.volumeIcon,95);
+speed.shortcut('volumeUp');speed.shortcut('volumeUp');assert.equal(speed.p.lastVolumeLevel,1);assert.equal(speed.volumeIcon,100);
+console.log('PASS keyboard speed and volume dispatch through playback controls with percent meter updates');
+const recording=harness(false);
+assert.equal(recording.playIcon,'pause');
+assert.equal(recording.mediaSession.playbackState,'playing');
+recording.mediaHandlers.get('pause')();
+assert.equal(recording.c.playState,'pause');assert.equal(recording.playIcon,'play');assert.equal(recording.mediaSession.playbackState,'paused');
+recording.mediaHandlers.get('play')();
+assert.equal(recording.c.playState,'play');assert.equal(recording.playIcon,'pause');assert.equal(recording.mediaSession.playbackState,'playing');
+recording.c.pause(true);
+assert.equal(recording.playIcon,'play');assert.equal(recording.mediaSession.playbackState,'paused');
+recording.destroy();assert.equal(recording.mediaHandlers.size,0);assert.equal(recording.mediaSession.playbackState,'none');
+console.log('PASS browser media actions, native play/pause icon updates and Media Session cleanup');
+const disabled=harness(false,false,false);
+assert.equal(disabled.mounted,false,'disabled extension leaves recording UI untouched');
+assert.equal(disabled.c.updateTimeDisplay,disabled.originalClock,'disabled extension keeps native clock');
+assert.equal(disabled.p.audioMixer.pull,disabled.originalPull,'disabled extension keeps native audio');
+assert.equal(harness(false, true).mounted, true, 'toolbar can mount with disabled storage');
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+assert.equal(manifest.manifest_version, 3);
+assert.deepEqual(manifest.permissions, ['storage']);
+assert.equal(manifest.action.default_popup, 'popup.html');
+for (const script of manifest.content_scripts) for (const file of [...(script.js||[]), ...(script.css||[])]) assert.ok(fs.existsSync(path.join(root, file)));
+console.log('PASS live-meeting guard, disabled storage, manifest and packaged assets');

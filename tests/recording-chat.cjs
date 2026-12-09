@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const ctx={window:{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension/recording-chat.js'),'utf8'),ctx);
+const {collect,stateAt,format}=ctx.window.VadanaRecordingChat;
+const event=(id,time,text='same')=>({id,time,eventName:'sendMessage6',params:{0:{fromName:'Sender',text,when:1800000000000}}});
+const a=event(1,1000),b=event(2,2000),c=event(3,2000),invalid=event(4,'wall time');
+const h={podStreamName:'FtChat0',psc:{eventQ:[a,a,b,c,invalid,event(5,8000)],eventQBuffering:false}};
+const controller={podStreamHandlerFactory:{podPlaybackTable:{2:h,3:{podStreamName:'FtContent',psc:{eventQ:[]}}}}};
+const model=collect(controller);assert.equal(model.messages.length,5,'same queue event deduplicated, genuine equal text retained');assert.equal(model.loading,false);
+assert.equal(model.messages.filter(m=>m.time===2).length,2);assert.equal(model.messages.find(m=>m.time===null).text,'same','invalid time remains readable');
+assert.deepEqual(Array.from(stateAt(model.messages,2)),['unknown','past','current','current','future']);
+assert.deepEqual(Array.from(stateAt(model.messages,.5)),['unknown','future','future','future','future']);
+assert.deepEqual(Array.from(stateAt(model.messages,9)),['unknown','past','past','past','current']);
+assert.equal(format(2112),'00:35:12');assert.equal(format(-10),'00:00:00');
+h.psc.eventQBuffering=true;assert.equal(collect(controller).loading,true);h.psc.eventQBuffering=false;
+h.psc.eventQ.unshift({id:0,time:11,eventName:'setHistory6',params:{0:[{fromName:'Old',text:'history',when:1790000000000}]}});
+assert.equal(collect(controller).messages.find(m=>m.text==='history').time,null,'history wall clock cannot become a seek target');
+assert.equal(collect({}).loading,true);
+console.log('PASS complete queue extraction, event identity, repeated text, simultaneous messages, future/backward state and invalid wall time');

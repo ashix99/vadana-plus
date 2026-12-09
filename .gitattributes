@@ -1,0 +1,2 @@
+# Match the distributed ZIP byte for byte on all checkouts.
+extension/** -text
