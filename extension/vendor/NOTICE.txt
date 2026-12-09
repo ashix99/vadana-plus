@@ -1,0 +1,23 @@
+SoundTouchJS 0.3.0
+https://github.com/cutterbl/SoundTouchJS
+https://registry.npmjs.org/soundtouchjs/-/soundtouchjs-0.3.0.tgz
+License: LGPL-2.1 (or later, per the upstream file headers).
+
+Copyright notices are preserved at the beginning of soundtouch.js.
+Adaptation: the upstream dist/soundtouch.js is wrapped in a function, the ESM
+export is replaced with window.VadanaSoundTouch = { SoundTouch }, and its
+sourceMappingURL comment is removed. No DSP algorithm changes.
+
+The complete original distributed JavaScript and its original source map
+(including upstream sourcesContent) are included in vendor/source/.
+Replacing the local library with a compatible modified build is supported;
+reload the unpacked extension and recording after doing so.
+
+lamejs 1.2.1
+https://github.com/zhuker/lamejs
+https://registry.npmjs.org/lamejs/-/lamejs-1.2.1.tgz
+License: LGPL-3.0; see LICENSE-lamejs.txt.
+The upstream browser bundle lame.min.js is included without algorithm changes.
+The original npm source package is included in vendor/source/lamejs-1.2.1.tgz.
+Users may replace the bundled library with a compatible modified build and
+reload the unpacked extension and recording.

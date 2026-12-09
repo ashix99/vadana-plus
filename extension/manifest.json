@@ -1,0 +1,85 @@
+{
+  "manifest_version": 3,
+  "name": "Vadana Class Plus | وادانا پلاس",
+  "version": "2.2.6",
+  "description": "پخش سریع صوت، حالت کم‌حافظه WebCodecs/Opus، نوار فشردهٔ محتوا، دانلود فایل‌ها، تم دلخواه و چت خوانا در ضبط وادانا",
+  "minimum_chrome_version": "111",
+  "permissions": [
+    "storage"
+  ],
+  "action": {
+    "default_title": "وادانا پلاس — روشن/خاموش",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.ec.iau.ir/*"
+      ],
+      "js": [
+        "early-theme.js"
+      ],
+      "css": [
+        "theme.css"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "ISOLATED"
+    },
+    {
+      "matches": [
+        "https://*.ec.iau.ir/common/meetinghtml/*"
+      ],
+      "js": [
+        "state-bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "ISOLATED"
+    },
+    {
+      "matches": [
+        "https://*.ec.iau.ir/common/meetinghtml/*"
+      ],
+      "js": [
+        "vendor/soundtouch.js",
+        "vendor/lame.min.js",
+        "timeline.js",
+        "chat-search.js",
+        "recording-chat.js",
+        "recording-ui.js",
+        "appearance.js",
+        "screen-video.js",
+        "playback-timing.js",
+        "audio-recovery.js",
+        "mp3-export.js",
+        "fast-audio.js",
+        "streaming-audio.js",
+        "opus-audio.js",
+        "content-cuts.js",
+        "shortcuts.js",
+        "seek-controls.js",
+        "downloads.js",
+        "player.js"
+      ],
+      "css": [
+        "ui.css"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    }
+  ]
+}

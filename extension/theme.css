@@ -1,0 +1,47 @@
+/* Shared startup and running-view palette. Never filters media pixels. */
+:root:is(.vp-active, [data-vp-boot]) {
+  --vp-bg: #f4f6fa;
+  --vp-panel: #ffffff;
+  --vp-message: #edf1f7;
+  --vp-fg: #243247;
+  --vp-muted: #566880;
+  --vp-border: #cbd5e3;
+  --vp-accent: #1751c4;
+  --vp-selected: #e0eaff;
+  --vp-focus: #1859df;
+  --vp-bar-height: 52px;
+  --vp-chat-width: clamp(300px, 34vw, 460px);
+  --vp-map-audio: #ef4444;
+  --vp-map-video: #000000;
+  --vp-map-both: #a855f7;
+  --vp-map-none: #94a3b8;
+  --vp-map-unknown: #475569;
+  --vp-map-edge: #cbd5e1;
+  --vp-map-position: #ffffff;
+}
+:root:is(.vp-dark, [data-vp-boot="dark"]) {
+  --vp-bg: #111722;
+  --vp-panel: #192231;
+  --vp-message: #232f42;
+  --vp-fg: #e5edf9;
+  --vp-muted: #afc0d6;
+  --vp-border: #3c4c63;
+  --vp-accent: #aac8ff;
+  --vp-selected: #283f62;
+  --vp-focus: #9bc1ff;
+  color-scheme: dark;
+}
+
+html[data-vp-boot], html[data-vp-boot] body,
+[data-vp-boot] #container, [data-vp-boot] #html-meeting,
+[data-vp-boot] .react-spectrum-provider, [data-vp-boot] .spectrum-grid--fluid,
+[data-vp-boot] [class*=loadingScreen], [data-vp-boot] [class*=pdfLoaderScreen],
+[data-vp-boot] [class*=noContent], [data-vp-boot] [class*=shimSkin--],
+[data-vp-boot] [class*=connectCurtain--] {
+  background-color:var(--vp-bg) !important; color:var(--vp-fg) !important;
+}
+[data-vp-boot] [class*=playRecordingText--],
+[data-vp-boot] [class*=connectCurtain--] [class*=productName--],
+[data-vp-boot] [class*=connectCurtain--] [class*=meetingName--],
+[data-vp-boot] [class*=connectCurtain--] [class*=preparingMessage--],
+[data-vp-boot] [class*=connectCurtain--] [class*=waitingScreen--] {color:var(--vp-fg) !important}

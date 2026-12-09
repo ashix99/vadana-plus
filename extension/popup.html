@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>وادانا پلاس</title><link rel="stylesheet" href="popup.css"><script src="popup.js" defer></script></head>
+<body>
+  <header><img src="icons/icon48.png" width="40" height="40" alt=""><div><h1>وادانا پلاس</h1><span id="version"></span></div></header>
+  <div class="power-row"><div><strong>افزونه برای ضبط کلاس</strong><p id="power-label">در حال خواندن تنظیمات…</p></div><button id="power" type="button" role="switch" aria-checked="false" aria-label="روشن یا خاموش کردن وادانا پلاس" disabled><span></span></button></div>
+  <p class="hint">این کلید روی همهٔ ضبط‌های وادانا در همین مرورگر اعمال می‌شود. با تغییرش، تب‌های بازِ کلاس بازخوانی می‌شوند و پخش از ابتدا شروع می‌شود.</p>
+  <p class="hint">خاموش‌کردن، تنظیمات رنگ و اندازهٔ ذخیره‌شده را پاک نمی‌کند.</p>
+  <div class="power-row"><div><strong>ظاهر کلاس آنلاین</strong><p id="live-power-label">در حال خواندن تنظیمات…</p></div><button id="live-power" type="button" role="switch" aria-checked="false" aria-label="روشن یا خاموش کردن ظاهر کلاس آنلاین" disabled><span></span></button></div>
+  <p class="hint">تم، اندازهٔ پنل‌ها و چت خوانا در کلاس آنلاین؛ با این کلید صفحه بازخوانی نمی‌شود و ارتباط کلاس برقرار می‌ماند. سرعت و پرش زمانی مخصوص ضبط است.</p>
+  <section class="audio-settings">
+    <label for="audio-mode">نوع فایل صوتی برای پخش</label>
+    <select id="audio-mode" disabled aria-describedby="audio-description"><option value="memory">فایل کامل — حافظهٔ بیشتر</option><option value="streaming">تکه‌ای — حافظهٔ کمتر</option><option value="opus">سریع کم‌حافظه — WebCodecs/Opus</option></select>
+    <div id="audio-description">
+      <p><strong>فایل کامل (پیش‌فرض):</strong> کل صوت پیش از پخش سریع آماده می‌شود؛ تغییر سرعت بدون آماده‌سازی دوباره است. برای پایداری صدا پیشنهاد می‌شود، اما آماده‌سازی اولیه زمان می‌برد و مصرف حافظه ممکن است چندصد مگابایت یا بیشتر باشد. در جلسهٔ آزمایش‌شده، فایل آماده حدود ۸۱۹ مگابایت بود.</p>
+      <p><strong>تکه‌ای (روش قبلی):</strong> صدا به‌تدریج آماده می‌شود و حافظهٔ کمتری می‌خواهد؛ مناسب سیستم ضعیف‌تر است. در سرعت بالا ممکن است نوسان زیر و بمی یا مکث شنیده شود.</p>
+      <p><strong>سریع کم‌حافظه:</strong> با تشخیص پشتیبانی WebCodecs/Opus، مسیر کم‌حافظه را انتخاب می‌کند و در مرورگرهای ناسازگار به پخش تکه‌ای محدود برمی‌گردد. کل صوت در RAM ساخته نمی‌شود؛ مصرف CPU تبدیل بیشتر است.</p>
+      <p>با تغییر این گزینه، کلاس‌های باز بازخوانی می‌شوند و پخش از ابتدا شروع می‌شود. انتخاب برای همین مرورگر ذخیره می‌شود.</p>
+    </div>
+  </section>
+  <p id="status" role="status" aria-live="polite"></p>
+  <footer class="author">ساخته‌شده توسط <a href="https://t.me/Ashix99" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">@Ashix99</bdi></a><br>پیشنهاد یا بازخورد داری؟ در تلگرام پیام بده.</footer>
+</body></html>
