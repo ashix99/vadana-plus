@@ -41,18 +41,83 @@
     }
     return null;
   }
-  function create({controller:c,getAudio,toolbar}){
+  function create({controller:c,getAudio,getScreen,getCuts,toolbar}){
     let dead=false,busy=false,job,urls=new Set();
+    const controls=window.VadanaControls;
+    const unavailable='فایل در حال نمایش قابل دانلود نیست.';
     const button=document.createElement('button');button.type='button';button.textContent='دانلود';button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','vp-downloads');toolbar.insertBefore(button,toolbar.querySelector('.vp-author')||toolbar.querySelector('small'));
     const currentButton=document.createElement('button');currentButton.type='button';currentButton.setAttribute('aria-label','دانلود فایل در حال نمایش');currentButton.innerHTML='<span class="vp-current-file-full">دانلود فایل در حال نمایش</span><span class="vp-current-file-short" aria-hidden="true">فایل جاری ↓</span>';currentButton.dataset.action='download-current';button.after(currentButton);
     const panel=document.createElement('section');panel.id='vp-downloads';panel.hidden=true;panel.dir='rtl';panel.setAttribute('aria-label','دانلود فایل‌های کلاس');
-    panel.innerHTML='<div class="vp-settings-heading"><strong>دانلود کلاس</strong><button type="button" data-close>بستن</button></div><p>MP3 صدای کامل کلاس با سرعت اصلی است؛ نوار فشرده و سرعت پخش روی خروجی اثر ندارند. برای آماده‌سازی صوت، پخش مکث می‌شود.</p><button type="button" data-mp3>آماده‌سازی صدای کامل MP3</button><a data-save-mp3 hidden>ذخیرهٔ فایل MP3</a><button type="button" data-all>دانلود همهٔ فایل‌های آموزشی (ZIP)</button><button type="button" data-current>دانلود فایل درحال نمایش</button><p role="status" aria-live="polite"></p><progress max="1" value="0" hidden></progress><button type="button" data-cancel hidden>لغو دانلود</button>';
+    panel.innerHTML=`
+      <div class="vp-settings-heading"><strong>دانلود کلاس</strong><button type="button" data-close>بستن</button></div>
+      <label>بازهٔ فیلم و صدا<select data-range aria-label="بازهٔ دانلود">
+        <option value="full">کل کلاس</option>
+        ${Object.entries(window.VadanaContentCuts?.labels||{}).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}
+      </select></label>
+      <p data-duration></p>
+      <button type="button" data-video>آماده‌سازی فیلم با صدای کلاس (FLV)</button>
+      <a data-save-video hidden>ذخیرهٔ فیلم (FLV)</a>
+      <p data-video-hint></p>
+      <button type="button" data-mp3>آماده‌سازی صدا (MP3)</button>
+      <a data-save-mp3 hidden>ذخیرهٔ فایل MP3</a>
+      <button type="button" data-all>دانلود همهٔ فایل‌های آموزشی (ZIP)</button>
+      <button type="button" data-current>دانلود فایل در حال نمایش</button>
+      <p role="status" aria-live="polite"></p><progress max="1" value="0" hidden></progress>
+      <button type="button" data-cancel hidden>لغو دانلود</button>`;
     document.body.append(panel);const status=panel.querySelector('[role=status]'),progress=panel.querySelector('progress');
     const mp3=panel.querySelector('[data-mp3]'),mp3Link=panel.querySelector('[data-save-mp3]');
+    const video=panel.querySelector('[data-video]'),videoLink=panel.querySelector('[data-save-video]');
+    const hint=panel.querySelector('[data-video-hint]');
     const files=()=>collectFiles(c.playbackMgr.indexInfo,c.playbackMgr.contentMgr?.getSoData?.());
-    function sync(){const current=currentFile();mp3.disabled=busy||!getAudio()?.exportMp3;panel.querySelector('[data-all]').disabled=busy||!files().length;panel.querySelector('[data-current]').disabled=currentButton.disabled=busy||!current;currentButton.title=current?'دانلود '+current.name:'اکنون فایل آموزشی قابل‌دانلودی نمایش داده نمی‌شود';panel.querySelector('[data-cancel]').hidden=!busy;}
+    const range=panel.querySelector('[data-range]'),duration=panel.querySelector('[data-duration]');
+    let index,indexLength,tracks=[],lastMode,selection,selectedPlan;
+    function selectRange(){
+      const cuts=getCuts?.(),mode=cuts?.status.mode||'full';
+      if(mode!==lastMode){lastMode=mode;range.value=mode;}
+      let plan,problem='';
+      if(range.value!=='full'){
+        try{plan=cuts.exportPlan(range.value);}
+        catch(error){problem=error.message;}
+      }
+      const key=JSON.stringify([range.value,plan?.segments,problem]);
+      if(key!==selection){
+        if(selection!==undefined){
+          for(const [link,action]of [[mp3Link,mp3],[videoLink,video]]){
+            if(urls.delete(link.href))URL.revokeObjectURL(link.href);
+            link.removeAttribute?.('href');link.hidden=true;action.hidden=false;
+          }
+          status.textContent='';progress.hidden=true;
+        }
+        selectedPlan=plan;selection=key;
+        const time=plan?'مدت فشرده ⁦'+window.VadanaContentCuts.format(plan.duration)+'⁩. ':'';
+        duration.textContent=problem||time+'خروجی با سرعت اصلی ذخیره می‌شود. هنگام آماده‌سازی، پخش مکث می‌کند.';
+      }
+      return !problem;
+    }
+    range.addEventListener('change',()=>sync());
+    function sync(){
+      currentButton.disabled=busy;
+      // Avoid scanning all recording events on every player update.
+      if(panel.hidden)return;
+      const next=c.playbackMgr.indexInfo;
+      if(next&&(index!==next||indexLength!==next.length)){
+        index=next;indexLength=next.length;
+        tracks=window.VadanaVideoExport?.tracksFor(c)||[];
+      }
+      range.disabled=busy;
+      mp3.disabled=busy||!selectRange()||!getAudio()?.exportMp3;
+      const available=tracks.length>0;
+      const hasFilm=available&&(!selectedPlan||tracks.some(t=>selectedPlan.segments.some(s=>s.end>t.start&&s.start<t.end)));
+      video.disabled=mp3.disabled||!hasFilm;
+      const message=available?'فیلم اشتراک صفحه با صدای کلاس در VLC پخش می‌شود. اسلایدهای جداگانه و چت در فیلم نیستند.':'فیلم اشتراک صفحه برای این ضبط پیدا نشد.';
+      const text=available&&!hasFilm?'در بازه‌های انتخابی فیلم اشتراک صفحه وجود ندارد.':message;
+      if(hint.textContent!==text)hint.textContent=text;
+      panel.querySelector('[data-all]').disabled=busy||!files().length;
+      panel.querySelector('[data-current]').disabled=busy;
+      panel.querySelector('[data-cancel]').hidden=!busy;
+    }
     function save(blob,name){
-      const url=URL.createObjectURL(blob);urls.add(url);const a=document.createElement('a');a.href=url;a.download=safeName(name);a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>{URL.revokeObjectURL(url);urls.delete(url);},60000);
+      const url=URL.createObjectURL(blob);urls.add(url);const a=document.createElement('a');a.href=url;a.download=safeName(name);a.hidden=true;panel.append(a);a.click();a.remove();setTimeout(()=>{URL.revokeObjectURL(url);urls.delete(url);},60000);
     }
     async function fetchFile(file){
       let r=await fetch(file.url,{credentials:'same-origin',signal:job.signal});
@@ -70,42 +135,63 @@
       const bytes=new Uint8Array(await r.arrayBuffer());if(!bytes.length)throw Error('فایل '+file.name+' خالی است');return {name:file.name,bytes,type};
     }
     async function run(kind){
-      if(busy)return;busy=true;job=new AbortController();progress.hidden=false;progress.value=0;status.textContent='در حال آماده‌سازی…';sync();
+      if(busy)return;
+      if((kind==='mp3'||kind==='video')&&!selectRange())return;
+      let current;
+      if(kind==='current'){
+        try{current=currentFile();}catch{/* The share pod may be switching documents. */}
+        if(!current){controls.notify(unavailable,3000);return;}
+        if(panel.hidden)controls.notify('در حال دریافت فایل…');
+      }
+      busy=true;job=new AbortController();progress.hidden=false;progress.value=0;status.textContent='در حال آماده‌سازی…';sync();
       try{
         const id=window.parent.location.pathname.split('/').filter(Boolean)[0]||'class';
-        if(kind==='mp3'){
+        if(kind==='mp3'||kind==='video'){
           const engine=getAudio();if(!engine)throw Error('ابتدا پخش‌کنندهٔ صوت را فعال کنید');
-          const blob=await engine.exportMp3({signal:job.signal,progress:(value,stage)=>{
+          const film=kind==='video';
+          const plan=selectedPlan;
+          const options={signal:job.signal,plan,progress:(value,stage,index,count)=>{
             progress.value=value;
-            const label=stage==='prepare'?'در انتظار صدای در حال آماده‌سازی':stage==='read'?'دریافت بخش بعدی صدا':'تبدیل به MP3';
-            const text=value===0&&stage==='prepare'?label+'…':label+' · '+Math.round(value*100).toLocaleString('fa-IR')+'٪';
+            const label=stage==='video'?'ترکیب صدا و تصویر، بخش '+index+' از '+count:stage==='prepare'?'در انتظار صدای در حال آماده‌سازی':stage==='read'?'دریافت بخش بعدی صدا':'تبدیل به MP3';
+            const text=value===0&&stage==='prepare'?label+'…':label+' · '+Math.round(value*100)+'%';
             if(status.textContent!==text)status.textContent=text;
-          }});
+          }};
+          const blob=film?await window.VadanaVideoExport.create({...options,controller:c,audio:engine,screenVideo:getScreen?.()}):await engine.exportMp3(options);
           if(job.signal.aborted||dead)throw new DOMException('Cancelled','AbortError');
+          // A filter change while this job was running must not quietly
+          // replace or revoke the finished file on reopening the menu.
+          lastMode=getCuts?.()?.status.mode||'full';
           const url=URL.createObjectURL(blob);urls.add(url);
-          mp3Link.href=url;mp3Link.download=safeName(id+'.mp3');mp3Link.hidden=false;mp3.hidden=true;
+          const link=film?videoLink:mp3Link;
+          link.href=url;link.download=safeName(id+(plan?'-'+plan.mode:'')+(film?'.flv':'.mp3'));link.hidden=false;
+          (film?video:mp3).hidden=true;
           progress.value=1;progress.hidden=true;
-          status.textContent='فایل آماده است. روی «ذخیرهٔ فایل MP3» بزنید.';
+          status.textContent='فایل آماده است. روی «'+link.textContent+'» بزنید.';
+          if(!panel.hidden)link.focus();
+          else controls.notify('فایل آماده است. از منوی دانلود ذخیره کنید.',3500);
           return;
         }else if(kind==='current'){
-          const file=currentFile();if(!file)throw Error('اکنون فایل قابل‌دانلودی نمایش داده نمی‌شود');const result=await fetchFile(file);if(job.signal.aborted||dead)throw new DOMException('Cancelled','AbortError');save(new Blob([result.bytes],{type:result.type}),file.name);
+          const result=await fetchFile(current);if(job.signal.aborted||dead)throw new DOMException('Cancelled','AbortError');save(new Blob([result.bytes],{type:result.type}),current.name);
         }else{
           const list=files();if(!list.length)throw Error('فایل آموزشی قابل دریافت پیدا نشد');const results=[];
           for(let i=0;i<list.length;i++){status.textContent='دریافت فایل '+(i+1)+' از '+list.length;results.push(await fetchFile(list[i]));progress.value=(i+1)/list.length;if(job.signal.aborted||dead)throw new DOMException('Cancelled','AbortError');}
           save(zip(results),id+'-files.zip');
         }
         progress.value=1;status.textContent='فایل آماده و به دانلودهای مرورگر فرستاده شد';
-      }catch(e){status.textContent=e.name==='AbortError'?'دانلود لغو شد':e.message;}
+        if(panel.hidden)controls.notify('فایل به دانلودهای مرورگر فرستاده شد.',2500);
+      }catch(e){
+        progress.hidden=true;status.textContent=e.name==='AbortError'?'دانلود لغو شد':e.message;
+        if(!dead&&e.name!=='AbortError'&&(kind==='current'||panel.hidden))
+          controls.notify(kind==='current'?'دریافت فایل در حال نمایش ممکن نشد.':'دانلود ناموفق بود. منوی دانلود را بررسی کنید.',3000);
+      }
       finally{busy=false;job=undefined;sync();}
     }
-    button.addEventListener('click',()=>{panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));sync();});
-    currentButton.addEventListener('click',()=>{panel.hidden=false;button.setAttribute('aria-expanded','true');run('current');});
-    panel.querySelector('[data-close]').onclick=()=>{panel.hidden=true;button.setAttribute('aria-expanded','false');};
-    for(const kind of ['mp3','all','current'])panel.querySelector('[data-'+kind+']').onclick=()=>run(kind);
+    button.addEventListener('click',()=>{controls.toggle(panel,button);sync();});
+    currentButton.addEventListener('click',()=>run('current'));
+    panel.querySelector('[data-close]').onclick=()=>controls.close(panel);
+    for(const kind of ['video','mp3','all','current'])panel.querySelector('[data-'+kind+']').onclick=()=>run(kind);
     panel.querySelector('[data-cancel]').onclick=()=>job?.abort();
-    function escape(e){if(e.key==='Escape'&&!panel.hidden){panel.hidden=true;button.setAttribute('aria-expanded','false');button.focus();}}
-    document.addEventListener('keydown',escape);
-    return {sync,files,get busy(){return busy;},destroy(){dead=true;job?.abort();button.remove();currentButton.remove();panel.remove();document.removeEventListener('keydown',escape);for(const url of urls)URL.revokeObjectURL(url);urls.clear();}};
+    return {sync,files,get busy(){return busy;},destroy(){dead=true;job?.abort();controls.close(panel);button.remove();currentButton.remove();panel.remove();for(const url of urls)URL.revokeObjectURL(url);urls.clear();}};
   }
   window.VadanaDownloads={create,collectFiles,zip,crc32,safeName};
 })();

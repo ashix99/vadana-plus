@@ -66,6 +66,7 @@ async function harness({duration=40,tracks=1,failTrack=-1,stallFetch=false,failF
   vm.runInContext(fs.readFileSync(path.join(root,'audio-recovery.js'),'utf8'),ctx);
   vm.runInContext(fs.readFileSync(path.join(root,'mp3-export.js'),'utf8'),ctx);
   vm.runInContext(vendor,ctx);vm.runInContext(engineMode!=='memory'?fs.readFileSync(path.join(root,'streaming-audio.js'),'utf8'):code,ctx);
+  vm.runInContext(fs.readFileSync(path.join(root,'control-ui.js'),'utf8'),ctx);
   vm.runInContext(fs.readFileSync(path.join(root,'content-cuts.js'),'utf8'),ctx);
   if(engineMode==='opus')vm.runInContext(fs.readFileSync(path.join(root,'opus-audio.js'),'utf8'),ctx);
   const api=engineMode==='opus'?win.VadanaOpusAudio:engineMode==='streaming'?win.VadanaStreamingAudio:win.VadanaFastAudio;
@@ -194,6 +195,13 @@ async function harness({duration=40,tracks=1,failTrack=-1,stallFetch=false,failF
     assert.equal(warm.counts.created,created,'export never decodes the class again');
     assert.deepEqual(stages.at(-1),[1,'encode']);
     assert.equal(await warm.engine.exportMp3(),blob,'repeat download reuses the previous MP3');
+    const plan={segments:[{start:.5,end:1},{start:1.75,end:2.25}]};
+    const cut=await warm.engine.exportMp3({plan});
+    assert.ok(cut.size>15500&&cut.size<17500);
+    assert.equal(await warm.engine.exportMp3({plan}),cut);
+    assert.notEqual(await warm.engine.exportMp3({plan:{segments:[{start:.75,end:1.75}]}}),cut,'equal lengths do not share cached bytes');
+    assert.equal((await warm.engine.exportMp3()).size,blob.size);
+    assert.equal(warm.counts.requests,requests);
     console.log('PASS prepared audio MP3 export reuses PCM and keeps the recording start offset');
   }finally{warm.engine.destroy();}
   for(const rate of [.1,.5,1.2,1.5,2,2.5,3,5]){const h=await harness({engineMode:'streaming'});try{await h.engine.setRate(rate);const out=await h.render(2);assert.equal(h.engine.status.state,'playing');assert.ok(Math.abs(h.engine.status.time-2*rate)<(2048+128)/22050*rate,'worklet clock reports within one telemetry block');assert.equal(h.engine.status.stats.underrunFrames,0);assert.ok(h.engine.status.stats.peakPcmBytes<20*1024*1024);let crossings=0;for(let i=11025;i<out.length-1;i++)if(out[i]<=0&&out[i+1]>0)crossings++;const hz=crossings/((out.length-11025)/22050);assert.ok(Math.abs(hz-440)<10,`pitch at ${rate}x: ${hz}`);const before=h.engine.status.time;await h.engine.setRate(1);assert.equal(h.engine.status.state,'playing');assert.ok(Math.abs(h.engine.status.time-before)<.01);await h.engine.setRate(.5);assert.ok(Math.abs(h.engine.status.time-before)<.01);console.log('PASS selectable streaming '+rate+'x pitch, clock and bounded PCM');}finally{h.engine.destroy();assert.equal(h.counts.created,h.counts.closed);}}
@@ -245,6 +253,23 @@ async function harness({duration=40,tracks=1,failTrack=-1,stallFetch=false,failF
       await h.render(.35);
       assert.ok(h.engine.status.time>23);
       console.log('PASS '+engineMode+' audio and class clock remain at the seek target until the screen frame is ready');
+      h.c.pause(true);pictureReady=false;
+      h.c.forwardByTime(28,true);h.c.backwardByTime(15);
+      await new Promise(resolve=>setTimeout(resolve,130));
+      assert.equal(h.engine.status.visualWaiting,true);
+      h.c.pause(false);
+      assert.equal(h.engine.status.wantsPlay,true);
+      await h.render(.1);assert.equal(h.engine.status.time,15);
+      pictureReady=true;await new Promise(resolve=>setTimeout(resolve,100));
+      await h.render(.25);assert.equal(h.engine.status.state,'playing');assert.ok(h.engine.status.time>15);
+      pictureReady=false;h.c.forwardByTime(26,true);
+      await new Promise(resolve=>setTimeout(resolve,130));
+      h.c.pause(true);await h.engine.setRate(4);
+      assert.equal(h.engine.status.rate,4);
+      pictureReady=true;await new Promise(resolve=>setTimeout(resolve,100));
+      await h.render(.2);assert.equal(h.engine.status.time,26);assert.equal(h.engine.status.wantsPlay,false);
+      h.c.pause(false);await h.render(.2);assert.ok(h.engine.status.time>26);
+      console.log('PASS '+engineMode+' play, pause and rate changes during a pending picture survive seek completion');
     }finally{h.engine.destroy();}
   }
   const filteredRaw=[{start:0,end:.5,kind:'none',audio:false,video:false},{start:.5,end:1,kind:'audio',audio:true,video:false},{start:1,end:2,kind:'both',audio:true,video:true},{start:2,end:2.5,kind:'video',audio:false,video:true},{start:2.5,end:4,kind:'none',audio:false,video:false}];
@@ -289,7 +314,7 @@ async function harness({duration=40,tracks=1,failTrack=-1,stallFetch=false,failF
     console.log('PASS multiple prefetched sources and PCM continuity across minute blocks');
   }finally{multi.engine.destroy();}
   const failedAhead=await harness({duration:6,tracks:3,failTrack:1});try{await failedAhead.engine.setRate(2);assert.equal(failedAhead.engine.status.state,'error');assert.match(failedAhead.engine.status.error,/HTTP 403/);console.log('PASS prefetch rejection reaches explicit error without unhandled promise');}finally{failedAhead.engine.destroy();}
-  const stalled=await harness({stallFetch:true});try{await stalled.engine.setRate(2);assert.equal(stalled.engine.status.state,'error');assert.match(stalled.engine.status.error,/۴۵/);console.log('PASS stalled network stops preparation with a timeout and retry message');}finally{stalled.engine.destroy();}
+  const stalled=await harness({stallFetch:true});try{await stalled.engine.setRate(2);assert.equal(stalled.engine.status.state,'error');assert.match(stalled.engine.status.error,/45 ثانیه/);console.log('PASS stalled network stops preparation with a timeout and retry message');}finally{stalled.engine.destroy();}
   const rapid=await harness({duration:3,delayFetch:40});try{const first=rapid.engine.setRate(2),last=rapid.engine.setRate(3);await Promise.all([first,last]);assert.equal(rapid.engine.status.rate,3);assert.equal(rapid.counts.requests,1);assert.equal(rapid.counts.created,1);console.log('PASS rate changes during preparation share one complete decode and keep latest choice');}finally{rapid.engine.destroy();}
   const cancelled=await harness({duration:3,delayFetch:40});try{const pending=cancelled.engine.setRate(2);await cancelled.engine.setRate(1);await pending;assert.equal(cancelled.engine.status.state,'native');assert.equal(cancelled.engine.status.memoryReady,false);assert.equal(cancelled.engine.status.rate,1);console.log('PASS returning to 1x cancels pending preparation without late playback');}finally{cancelled.engine.destroy();}
   const parser=await harness();try{assert.throws(()=>parser.api.parseFlv(new Uint8Array(20)));assert.throws(()=>parser.api.parseFlv(flv(2).slice(0,-1)));const index=[{0:{time:0},1:{streamName:'/audio1',streamId:'a',startTime:1000,streamType:'audio'}},{0:{time:3000},1:'stopStream',2:['a']},{0:{time:0},1:{streamName:'../bad',streamId:'b',startTime:0,streamType:'audio'}}];const streams=parser.api.streamsFromIndex(index,10);assert.equal(streams.length,1);assert.equal(streams[0].end,3);console.log('PASS array-like index, stream stop boundaries, unsafe filename and truncated FLV rejection');}finally{parser.engine.destroy();}

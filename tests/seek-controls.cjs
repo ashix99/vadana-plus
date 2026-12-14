@@ -8,16 +8,36 @@ class El{
 }
 const back=new El(),forward=new El(),storage=new Map();back.setAttribute('aria-label','native back');forward.setAttribute('aria-label','native forward');let panel;
 const document={querySelector:k=>k==='#backward15'?back:k==='#forward15'?forward:null,createElement:()=>new El(),body:{append(el){panel=el;el.isConnected=true;}}};
-const ctx={window:{},document,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}};
+let run;
+const actions=[],notices=[];
+const ctx={window:{
+  VadanaControls:{close(){},notify:m=>notices.push(m)},
+  VadanaShortcuts:{create(options){run=options.run;return {destroy(){}};}}
+},document,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension/playback-timing.js'),'utf8'),ctx);
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension/seek-controls.js'),'utf8'),ctx);const api=ctx.window.VadanaSeekControls;
 for(const [v,want]of [['۵',5],['١٥',15],['0',null],['-1',null],['1.5',null],['3601',null],['foo',null],['3600',3600]])assert.equal(api.parse(v),want);
 const c={currentTime:20,getRecordingStopTime:()=>60,getRecordingStartTime:()=>2},targets=[];
-const controls=api.create({controller:c,seek:t=>targets.push(t)});assert.equal(controls.seconds,15);
+const shortcutActions={speedUp:s=>actions.push(s),volumeDown:s=>actions.push(s)};
+const controls=api.create({controller:c,seek:t=>targets.push(t),shortcutActions});assert.equal(controls.seconds,15);
+const speed=panel.querySelector('[data-step="speed"]'),volume=panel.querySelector('[data-step="volume"]');
+run('speedUp');run('volumeDown');assert.deepEqual(actions.splice(0),[.2,5]);
 let e=forward.fire('click');assert.ok(e.prevented&&e.stopped);assert.equal(targets.pop(),35);
+assert.match(notices.pop(),/15 ثانیه جلو/);
+speed.value='۰٫۲۵';volume.value='١٢';panel.querySelector('[data-save]').fire('click');
+assert.equal(speed.getAttribute('aria-invalid'),'true');run('volumeDown');assert.equal(actions.pop(),5);
+speed.value='۰٫۳';volume.value='201';panel.querySelector('[data-save]').fire('click');
+assert.equal(volume.getAttribute('aria-invalid'),'true');run('speedUp');assert.equal(actions.pop(),.2);
+volume.value='١٢';
 panel.querySelector('input').value='۵';panel.querySelector('[data-save]').fire('click');assert.equal(controls.seconds,5);assert.equal(forward.dataset.vpSeek,'5');
 back.fire('keydown',{key:'Enter'});assert.equal(targets.pop(),15);forward.fire('keydown',{key:'ArrowRight'});assert.equal(targets.length,0);
 c.currentTime=59;forward.fire('click');assert.equal(targets.pop(),60);c.currentTime=3;back.fire('click');assert.equal(targets.pop(),2);
+assert.match(notices.pop(),/1 ثانیه عقب/);
 panel.querySelector('input').value='0';panel.querySelector('[data-save]').fire('click');assert.equal(controls.seconds,5);assert.equal(panel.querySelector('input').getAttribute('aria-invalid'),'true');
 controls.destroy();assert.equal(back.getAttribute('aria-label'),'native back');assert.equal(forward.getAttribute('aria-label'),'native forward');assert.equal(back.events.click.length,0);
-const again=api.create({controller:c,seek:()=>{}});assert.equal(again.seconds,5);again.destroy();
+const again=api.create({controller:c,seek:()=>({target:23}),shortcutActions});assert.equal(again.seconds,5);
+run('speedUp');run('volumeDown');assert.deepEqual(actions.splice(0),[.3,12]);
+run('forward');assert.match(notices.pop(),/20 ثانیه جلو/,'report the actual jump after filtering');
+panel.querySelector('[data-reset-steps]').fire('click');assert.equal(again.seconds,15);
+run('speedUp');run('volumeDown');assert.deepEqual(actions.splice(0),[.2,5]);again.destroy();
 console.log('PASS custom jump seconds, Persian digits, validation, exact/clamped original-time seek, native event interception, persistence and cleanup');

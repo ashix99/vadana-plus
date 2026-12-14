@@ -66,7 +66,7 @@
       const states=stateAt(messages,getTime()),next=[];
       rows.forEach((row,i)=>{if(row.dataset.chatState!==states[i])row.dataset.chatState=states[i];if(states[i]==='current')next.push(messages[i].key);});
       const key=next.join('|');if(key!==currentKey||force){currentKey=key;if(following)center();}
-      if(status){const text=performance.now()<noticeUntil?notice:loading?'در حال دریافت پیام‌ها…':`${messages.length.toLocaleString('fa-IR')} پیام از کل ضبط`;
+      if(status){const text=performance.now()<noticeUntil?notice:loading?'در حال دریافت پیام‌ها…':`${messages.length.toLocaleString('en-US')} پیام از کل ضبط`;
         if(status.textContent!==text)status.textContent=text;}
     }
     function jump(message){

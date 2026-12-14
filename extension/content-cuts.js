@@ -15,7 +15,43 @@
     return {ready:true,segments,duration:offset};
   }
   function virtual(plan,time){let result=0;for(const s of plan.segments){if(time<s.start)return s.offset;if(time<s.end)return s.offset+time-s.start;result=s.offset+s.end-s.start;}return result;}
+  // Capture an immutable-by-value selection when a download starts. Adjacent
+  // audio/picture rows share one cut and one output clock.
+  function exportPlan(raw,mode,deleted){
+    if(!Object.hasOwn(labels,mode))throw Error('نوع بازه‌های دانلود مشخص نیست');
+    const plan=build(raw,mode,deleted);
+    if(!plan.ready)throw Error('اطلاعات نوار ضبط هنوز کامل نیست');
+    if(!plan.duration)throw Error('بازه‌ای با این نوع محتوا پیدا نشد');
+    const segments=[];
+    for(const {start,end,offset}of plan.segments){
+      const last=segments.at(-1);
+      if(last?.end===start)last.end=end;
+      else segments.push({start,end,offset});
+    }
+    return {segments,duration:plan.duration,mode};
+  }
   function original(plan,time){const t=Math.max(0,Math.min(plan.duration,time));for(const s of plan.segments)if(t<s.offset+s.end-s.start)return s.start+t-s.offset;return plan.segments.at(-1)?.end;}
+  function format(t){
+    const n=Math.max(0,Math.floor(t));
+    return [n/3600|0,(n%3600)/60|0,n%60].map(n=>String(n).padStart(2,'0')).join(':');
+  }
+  function fullTime(c,time){
+    const start=c.playbackEditedStartTime??0;
+    const origin=c.getRecordingStartTime?.()||0;
+    const end=c.playbackEditedEndTime??(c.getRecordingStopTime()-origin);
+    const elapsed=time===undefined?0:time===c.currentTime&&typeof c.currentEditedTime==='function'?c.currentEditedTime():toNativeBackwardTime(c,time);
+    return {elapsed:Math.max(0,elapsed-start),duration:end-start};
+  }
+  function preview(c,plan,mode,ratio){
+    const fraction=Math.max(0,Math.min(1,ratio));
+    if(!mode){
+      const {duration}=fullTime(c),elapsed=duration*fraction;
+      const target=plan.ready&&Math.abs(plan.duration-duration)<.01?original(plan,elapsed):undefined;
+      return {full:format(elapsed),target};
+    }
+    const elapsed=plan.duration*fraction,target=original(plan,elapsed);
+    return {compact:format(elapsed),full:format(fullTime(c,target).elapsed),target};
+  }
   function destination(plan,mode,time){
     if(!mode||!plan.ready||!plan.segments.length)return {target:time,adjusted:false,ended:false};
     if(plan.segments.some(s=>time>=s.start&&time<s.end))return {target:time,adjusted:false,ended:false};
@@ -34,7 +70,18 @@
     try { const saved=localStorage.getItem(storageKey); if(['content','audio','picture'].includes(saved)) mode=saved; } catch {}
     const attrs=['role','aria-label','aria-valuemin','aria-valuemax','aria-valuenow','tabindex'];let nativeAttrs;
     function restoreAttrs(){if(bar&&nativeAttrs)for(const a of attrs){if(nativeAttrs[a]===null)bar.removeAttribute(a);else bar.setAttribute(a,nativeAttrs[a]);}}
-    const format=t=>{const n=Math.max(0,Math.floor(t));return [n/3600|0,(n%3600)/60|0,n%60].map(n=>String(n).padStart(2,'0')).join(':');};
+    let compactValue,fullValue;
+    function renderTimes(){
+      if(!nativeTime)return;
+      nativeTime.classList.toggle('vp-native-time-hidden',!!mode);
+      timeLabel.hidden=!mode;
+      if(!mode)return;
+      const compact=format(virtual(plan,c.currentTime))+' / '+format(plan.duration);
+      const full=fullTime(c,c.currentTime);
+      const text=format(full.elapsed)+' / '+format(full.duration);
+      if(compactValue.textContent!==compact)compactValue.textContent=compact;
+      if(fullValue.textContent!==text)fullValue.textContent=text;
+    }
     function refresh(){plan=build(getSegments(),mode,c.editMgr?.getEditList?.()||[]);return plan;}
     function seek(time){
       if(!Number.isFinite(time))return;
@@ -53,8 +100,7 @@
       if(mode&&!plan.ready){mode=null;error='دادهٔ محتوای ضبط هنوز کامل نیست؛ نوار اصلی فعال شد';changed?.();}
       button.setAttribute('aria-pressed',String(!!mode));button.title=mode?'نوار فشرده: '+labels[mode]:'حذف بازه‌ها از نمایش نوار؛ فایل اصلی تغییر نمی‌کند';
       if(bar){bar.classList.toggle('vp-cut-active',!!mode);if(mode){bar.setAttribute('aria-label','نوار فشردهٔ '+labels[mode]);bar.setAttribute('role','slider');bar.tabIndex=0;bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax',String(Math.round(plan.duration)));bar.setAttribute('aria-valuenow',String(Math.round(virtual(plan,c.currentTime))));}else restoreAttrs();}
-      if(mode&&nativeTime){nativeTime.classList.add('vp-native-time-hidden');timeLabel.hidden=false;const text=format(virtual(plan,c.currentTime))+'/'+format(plan.duration);if(timeLabel.textContent!==text)timeLabel.textContent=text;timeLabel.title='زمان نوار فشرده؛ زمان اصلی '+format(c.currentTime);}
-      else {nativeTime?.classList.remove('vp-native-time-hidden');if(timeLabel)timeLabel.hidden=true;}
+      renderTimes();
       if(panel&&!panel.hidden){const result=panel.querySelector('[role=status]');const text=error||(!plan.ready?'در انتظار کامل‌شدن اطلاعات صدا و تصویر…':mode?'نوار فشرده فعال است؛ مدت '+format(plan.duration):'فایل اصلی تغییر نمی‌کند.');if(result.textContent!==text)result.textContent=text;panel.querySelector('[data-apply]').disabled=!plan.ready;}
       normalize();
     }
@@ -63,10 +109,12 @@
       if(value&&(!candidate.ready||!candidate.duration)){error=!candidate.ready?'اطلاعات ضبط کامل نیست':'بازه‌ای با این نوع محتوا پیدا نشد';update();return;}
       mode=value;plan=candidate;error='';try { if(mode)localStorage.setItem(storageKey,mode); else localStorage.removeItem(storageKey); } catch {} update();changed?.();normalize(true);
     }
-    function clickButton(){panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));update();}
-    function close(event){if(event.key==='Escape'&&panel&&!panel.hidden){panel.hidden=true;button.setAttribute('aria-expanded','false');button.focus();}}
+    function clickButton(){window.VadanaControls.toggle(panel,button);update();}
+    function close(){window.VadanaControls.close(panel);}
     function intercept(event){
-      if(!mode)return;
+      // The site's mouse handler rounds pixels before converting to time.
+      // Resolve both hover and click from the same fractional pointer position.
+      if(!mode&&(event.type==='keydown'||!plan.ready||Math.abs(plan.duration-fullTime(c).duration)>=.01))return;
       if(['mousedown','mouseup','click','touchstart','touchmove','touchend'].includes(event.type)){event.preventDefault();event.stopImmediatePropagation();return;}
       if(event.type==='keydown'){
         const t=virtual(plan,c.currentTime);let to;
@@ -78,18 +126,25 @@
       if(!drag)return;
       event.preventDefault();event.stopImmediatePropagation();
       if(event.type==='pointerup'){
-        drag=false;const r=bar.getBoundingClientRect();seek(original(plan,Math.max(0,Math.min(1,(event.clientX-r.left)/r.width))*plan.duration));
+        drag=false;const r=bar.getBoundingClientRect();seek(preview(c,plan,mode,(event.clientX-r.left)/r.width).target);
         if(bar.hasPointerCapture?.(event.pointerId))bar.releasePointerCapture(event.pointerId);
       }
     }
     const events=['pointerdown','pointermove','pointerup','pointercancel','mousedown','mouseup','click','touchstart','touchmove','touchend','keydown'];
     function bind(nextBar){
-      if(nextBar===bar)return;
+      if(nextBar===bar&&((timeLabel?.isConnected&&nativeTime?.isConnected)||
+         (!nativeTime&&!document.querySelector('#playBar [class*=timeText--]'))))return;
       if(bar){for(const e of events)bar.removeEventListener(e,intercept,true);bar.classList.remove('vp-cut-active');restoreAttrs();}
       bar=nextBar;nativeAttrs=Object.fromEntries(attrs.map(a=>[a,bar.getAttribute(a)]));for(const e of events)bar.addEventListener(e,intercept,{capture:true,passive:false});
       nativeTime?.classList.remove('vp-native-time-hidden');timeLabel?.remove();
       nativeTime=document.querySelector('#playBar [class*=timeText--]');
-      if(nativeTime){timeLabel=document.createElement('span');timeLabel.className='vp-cut-time';timeLabel.dir='ltr';timeLabel.hidden=true;nativeTime.after(timeLabel);}
+      if(nativeTime){
+        timeLabel=document.createElement('span');timeLabel.className='vp-cut-time';timeLabel.dir='rtl';timeLabel.hidden=true;
+        timeLabel.tabIndex=0;
+        timeLabel.innerHTML='<span><span>فشرده</span><bdi dir="ltr"></bdi></span><span class="vp-clock-full"><span>کل کلاس</span><bdi dir="ltr"></bdi></span>';
+        [compactValue,fullValue]=timeLabel.querySelectorAll('bdi');
+        nativeTime.after(timeLabel);
+      }
       update();
     }
     panel=document.createElement('section');panel.id='vp-cut-settings';panel.dir='rtl';panel.hidden=true;panel.setAttribute('aria-label','حذف بخش‌های کلاس');
@@ -98,13 +153,14 @@
     if(mode){ const initial=build(getSegments(),mode,c.editMgr?.getEditList?.()||[]); if(initial.ready&&initial.duration)plan=initial; else mode=null; update(); }
     panel.querySelector('[data-apply]').addEventListener('click',()=>apply(panel.querySelector('select').value));
     panel.querySelector('[data-restore]').addEventListener('click',()=>apply(null));
-    panel.querySelector('[data-close]').addEventListener('click',()=>{panel.hidden=true;button.setAttribute('aria-expanded','false');});document.addEventListener('keydown',close);
+    panel.querySelector('[data-close]').addEventListener('click',close);
     const timer=setInterval(update,150);
-    return {bind,update,apply,seekOriginal:seek,get active(){return !!mode;},get status(){return {mode,duration:plan.duration,ready:plan.ready,error};},
+    return {bind,update,apply,seekOriginal:seek,preview:ratio=>preview(c,plan,mode,ratio),get active(){return !!mode;},get status(){return {mode,duration:plan.duration,ready:plan.ready,error};},
+      exportPlan:value=>exportPlan(getSegments(),value,c.editMgr?.getEditList?.()||[]),
       project(){return plan.segments.map(s=>({left:s.offset/plan.duration,right:(s.offset+s.end-s.start)/plan.duration,kind:s.kind}));},
       ratio(){return virtual(plan,c.currentTime)/plan.duration;},
-      destroy(){dead=true;clearInterval(timer);button.removeEventListener('click',clickButton);document.removeEventListener('keydown',close);panel.remove();nativeTime?.classList.remove('vp-native-time-hidden');timeLabel?.remove();if(bar){for(const e of events)bar.removeEventListener(e,intercept,true);bar.classList.remove('vp-cut-active');restoreAttrs();}}
+      destroy(){dead=true;clearInterval(timer);button.removeEventListener('click',clickButton);close();panel.remove();nativeTime?.classList.remove('vp-native-time-hidden');timeLabel?.remove();if(bar){for(const e of events)bar.removeEventListener(e,intercept,true);bar.classList.remove('vp-cut-active');restoreAttrs();}}
     };
   }
-  window.VadanaContentCuts={build,virtual,original,destination,toNativeBackwardTime,create};
+  window.VadanaContentCuts={build,virtual,original,destination,toNativeBackwardTime,preview,create,exportPlan,format,labels};
 })();

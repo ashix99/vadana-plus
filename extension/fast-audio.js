@@ -148,7 +148,7 @@
       let total=[...files.values()].reduce((n,f)=>n+f.bytes.length,0);stats.peakFileBytes=Math.max(stats.peakFileBytes,total);
       for(const [name,f]of [...files].sort((a,b)=>a[1].used-b[1].used)){if(total<=24*1024*1024)break;if(name!==stream.name){files.delete(name);total-=f.bytes.length;}}
       return file;
-      } catch(e) {if(request.signal.aborted&&!parentSignal.aborted)throw Error('دریافت صوت بیش از ۴۵ ثانیه بدون پیشرفت ماند؛ دوباره امتحان کنید');throw e;}
+      } catch(e) {if(request.signal.aborted&&!parentSignal.aborted)throw Error('دریافت صوت بیش از 45 ثانیه بدون پیشرفت ماند؛ دوباره امتحان کنید');throw e;}
       finally{clearTimeout(networkTimer);parentSignal.removeEventListener('abort',cancelRequest);}
     }
     function primeFile(start,g) {
@@ -223,6 +223,7 @@
       p.doPlay();
       const revision=++playRevision;
       rendererShouldPlay=true;
+      clock.startMovies();
       state='buffering';notify();
       node.play().then(()=>{
         if(revision===playRevision&&!clock.held&&intendedPlaying&&!node.paused){state='playing';notify();}
@@ -342,13 +343,18 @@
       // A smart pause leaves playState='play' and can otherwise strand silent
       // audio behind a Pause icon. Explicit user pause still follows below.
       if(smart&&controlsAudio())return true;
-      if(!smart&&recovery?.setPlaying(!paused)){intendedPlaying=!paused;notify();return true;}
+      if(!smart&&recovery?.setPlaying?.(!paused)){intendedPlaying=!paused;notify();return true;}
       if(!smart)clock.setPlaying(!paused);
       if(controlsAudio()) {
         if(!smart)intendedPlaying=!paused;
         if(paused)stopRenderer();
         const result=paused||!clock.held?Reflect.apply(original.pause,this,arguments):true;
-        if(!clock.seeking&&state!=='preparing'&&state!=='seeking') {state=paused?'paused':'ready';if(!paused)pump().catch(fail);}
+        // Audio can be prepared while seek still waits for the picture.
+        // Retain the latest play/pause request until the clock releases it.
+        if(state!=='preparing'&&state!=='seeking'){
+          state=paused?'paused':'ready';
+          if(!paused&&!clock.held)pump().catch(fail);
+        }
         notify();
         return result;
       }
@@ -359,7 +365,7 @@
     if(typeof originalSync==='function')streamMgr.isSyncPauseEnabled=function(){return connected?false:Reflect.apply(originalSync,this,arguments);};
     const watchdog=setInterval(()=>{
       if(dead)return;
-      if(state!=='reconnecting')clock.syncPicture(connected);
+      if(state!=='reconnecting')clock.syncPicture(connected,intendedPlaying&&(state==='playing'||clock.visualWaiting));
       if(connected&&!clock.held&&state!=='seeking'&&state!=='preparing'&&state!=='reconnecting')original.update.call(c,currentTime());
     },50);
     return {
@@ -367,8 +373,8 @@
         if(!timing.rates.valid(value)||dead)return;
         if(value===wantedRate&&(connected||state==='native'))return;
         const time=currentTime(),playing=controlsAudio()?intendedPlaying:c.playState==='play';
-        if((connected||value!==1)&&(clock.seeking||recovery?.checkpoint!==undefined)){wantedRate=value;notify();return;}
-        if(connected){rate=wantedRate=value;node.playbackRate=value;notify();return;}
+        if((connected||value!==1)&&((clock.seeking&&['preparing','seeking'].includes(state))||recovery?.checkpoint!==undefined)){wantedRate=value;notify();return;}
+        if(connected){rate=wantedRate=value;node.playbackRate=value;if(state==='playing')clock.startMovies();notify();return;}
         if(state==='preparing'&&value!==1){wantedRate=value;notify();await preparePromise;return;}
         if(value===1&&!memoryReady){
           stopRenderer();cancel();disconnect();rate=wantedRate=1;state='native';error='';

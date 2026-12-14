@@ -1,11 +1,86 @@
 /* Keep the recording clock on the seek destination until its media can play. */
 (() => {
   'use strict';
+  function numberText(value){
+    return String(value).trim().replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776))
+      .replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[٫,]/g,'.');
+  }
   const rates=Object.freeze({
     min:0.1,max:5,
+    parse(value){
+      const text=numberText(value).replace(/[x×]$/i,'').trim();
+      if(!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text))return null;
+      const n=Number(text);
+      return this.valid(n)?Math.round(n*10)/10:null;
+    },
     valid(value){return Number.isFinite(value)&&value>=this.min&&value<=this.max&&Math.abs(value*10-Math.round(value*10))<1e-7;}
   });
   const shares='[id^=connectPod]:is([data-vp-pod=share],:has([class*=shareContent]))';
+  // A movie shared in a pod has its own time origin. The presenter can start
+  // it partway through the lesson, pause it or seek within that file.
+  function sharedMovies(){
+    const active=new Map();
+    function restore(video,entry,resume){
+      if(video.playbackRate===entry.applied)video.playbackRate=entry.original;
+      if(resume&&entry.suspended&&video.paused&&!video.ended)video.play().catch(()=>{});
+      active.delete(video);
+    }
+    function sync(at,rate,playing){
+      const visible=new Set();
+      let waiting=false;
+      for(const pod of document.querySelectorAll?.(shares)||[]){
+        if(!pod.getClientRects().length)continue;
+        for(const video of pod.querySelectorAll('video')){
+          if(!video.getClientRects().length||video.error||video.srcObject||!video.currentSrc||
+            !Number.isFinite(video.currentTime)||!Number.isFinite(video.duration)||video.ended)continue;
+          visible.add(video);
+          let entry=active.get(video);
+          if(!entry||entry.src!==video.currentSrc){
+            entry={original:entry?.original??video.playbackRate,src:video.currentSrc};
+            active.set(video,entry);
+          }
+          if(video.playbackRate!==rate)video.playbackRate=rate;
+          entry.applied=rate;
+          if(video.seeking){
+            if(!entry.correcting)entry.offset=undefined;
+            waiting ||= playing&&!video.paused;
+            continue;
+          }
+          entry.correcting=false;
+          if(video.paused&&!entry.suspended){
+            // Respect the presenter's pause. Re-anchor when this clip plays.
+            if(playing)entry.offset=undefined;
+            continue;
+          }
+          if(!playing){
+            if(!video.paused){entry.suspended=true;video.pause();}
+            continue;
+          }
+          if(entry.suspended){
+            entry.suspended=false;
+            if(video.paused)video.play().catch(()=>{});
+          }
+          entry.offset??=video.currentTime-at;
+          if(video.readyState<3&&video.currentTime<video.duration-.1){waiting=true;continue;}
+          const target=Math.min(video.duration,Math.max(0,at+entry.offset));
+          // Use rate for normal playback. Correct a stalled decoder locally,
+          // without restarting the recording, chat or the audio renderer.
+          if(Math.abs(target-video.currentTime)>Math.max(.16,rate*.045)){
+            video.currentTime=target;
+            entry.correcting=true;
+          }
+        }
+      }
+      for(const [video,entry]of active)if(!visible.has(video))restore(video,entry,playing);
+      return waiting;
+    }
+    return {sync,reset(){
+      for(const entry of active.values()){
+        entry.offset=undefined;entry.correcting=false;entry.suspended=false;
+      }
+    },
+      destroy(resume){for(const [video,entry]of active)restore(video,entry,resume);}};
+  }
   function visualState(c,target){
     const table=c.podStreamHandlerFactory?.podPlaybackTable;
     const index=c.playbackMgr?.indexInfo?.[c.playbackMgr.indexInfoCursor];
@@ -34,7 +109,7 @@
     return {flush,pending};
   }
   function create({controller:c,update,time,pauseNative,suspend,resume,change,fail,screenVideo,getRate=()=>1}){
-    const waits=new Set(),originals=new Map();
+    const waits=new Set(),originals=new Map(),movies=sharedMovies();
     let target,bufferPosition,picturePosition,timer,revision=0,insideSeek=false,visualWaiting=false;
     const position=()=>insideSeek?undefined:target??bufferPosition??picturePosition;
     function release(){
@@ -44,13 +119,16 @@
       resume();
       change();
     }
-    function syncPicture(hold){
-      if(!screenVideo||insideSeek||target!==undefined)return;
+    function syncPicture(hold,playing=c.playState==='play'){
+      if(insideSeek||target!==undefined)return;
       const at=picturePosition??bufferPosition??time();
-      const ready=screenVideo.ready(at,{wait:hold,rate:getRate()});
-      if(hold&&ready===false&&picturePosition===undefined){
+      const rate=getRate();
+      const ready=screenVideo?.ready(at,{wait:hold,rate,continuous:hold&&playing&&!waits.size});
+      const movieWaiting=hold&&movies.sync(at,rate,playing&&!waits.size&&ready!==false);
+      if(!hold)movies.destroy(c.playState==='play');
+      if(hold&&(ready===false||movieWaiting)&&picturePosition===undefined){
         picturePosition=at;suspend();update(at);change();
-      }else if((!hold||ready!==false)&&picturePosition!==undefined){
+      }else if((!hold||ready!==false&&!movieWaiting)&&picturePosition!==undefined){
         update(picturePosition);picturePosition=undefined;release();
       }
     }
@@ -75,6 +153,7 @@
     }
     function seek(fn,args,prepare){
       clearTimeout(timer);
+      movies.reset();
       const current=++revision;
       const started=performance.now();
       const previous=position();
@@ -141,6 +220,9 @@
     }
     return {
       seek,get position(){return position();},get held(){return position()!==undefined;},
+      // Apply the media rate in the very same task as the audio start.
+      // Waiting for the first watchdog sample biases the clip's time origin.
+      startMovies(){if(position()===undefined&&!insideSeek)movies.sync(time(),getRate(),true);},
       get seeking(){return target!==undefined;},
       get visualWaiting(){return visualWaiting||picturePosition!==undefined;},syncPicture,
       setPlaying(playing){
@@ -148,8 +230,8 @@
         if(waits.has('smart'))c.playStateBeforeSmartPause=state;
         if(waits.has('convert'))c.playStateBeforeConvertPause=state;
       },
-      destroy(){revision++;clearTimeout(timer);for(const [method,original]of originals)c[method]=original;}
+      destroy(){revision++;clearTimeout(timer);movies.destroy(c.playState==='play');for(const [method,original]of originals)c[method]=original;}
     };
   }
-  window.VadanaPlaybackTiming={rates,create};
+  window.VadanaPlaybackTiming={rates,numberText,create};
 })();

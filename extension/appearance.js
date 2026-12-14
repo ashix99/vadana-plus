@@ -79,6 +79,10 @@
         const shareWidth = settings.chat ? window.innerWidth - w - (parent?.getBoundingClientRect().left || 0) - 3 : parentWidth - sideWidth - 3;
         setVar(share, '--vp-pod-width', `${Math.max(80, shareWidth)}px`);
       }
+      const bottom=share?.getBoundingClientRect().bottom;
+      if(chat&&settings.chat&&bottom>window.innerHeight*.8&&bottom<=window.innerHeight)
+        root.style.setProperty('--vp-chat-bottom',`${window.innerHeight-bottom}px`);
+      else root.style.removeProperty('--vp-chat-bottom');
       const available = chat && share && chat.getBoundingClientRect().width > 0 && share.getBoundingClientRect().width > 0;
       if (handle) {
         handle.hidden = !available;
@@ -102,14 +106,14 @@
         input.min = String(input.dataset.width === 'chat' ? low : 100 - high);
         input.max = String(input.dataset.width === 'chat' ? high : 100 - low);
         input.value = String(input.dataset.width === 'chat' ? ratio : 100 - ratio);
-        const text = `${input.value}٪`;
+        const text = `${input.value}%`;
         if (input.nextElementSibling.textContent !== text) input.nextElementSibling.textContent = text;
       }
     }
-    function close() { if (panel) panel.hidden = true; button?.setAttribute('aria-expanded','false'); }
-    function keydown(event) { if (event.key === 'Escape' && panel && !panel.hidden) { close(); button.focus(); } }
+    function close() { window.VadanaControls.close(panel); }
     function mount(toolbar) {
       if (button?.isConnected) return;
+      close();panel?.remove();handle?.remove();
       button = document.createElement('button'); button.type = 'button'; button.textContent = 'ظاهر و اندازه';
       button.setAttribute('aria-expanded','false'); button.setAttribute('aria-controls','vp-appearance');
       toolbar.insertBefore(button, toolbar.querySelector('small'));
@@ -124,7 +128,7 @@
         <div class="vp-color-grid">${Object.entries(colors).map(([name,label])=>`<label>${label}<input type="color" data-color="${name}" aria-label="${label.startsWith('رنگ') ? label : 'رنگ '+label}"></label>`).join('')}</div>
         <button type="button" data-reset-colors>رنگ‌های پیش‌فرض این حالت</button>`;
       document.body.append(panel);
-      button.addEventListener('click',()=>{ panel.hidden = !panel.hidden; button.setAttribute('aria-expanded',String(!panel.hidden)); if (!panel.hidden) syncInputs(); });
+      button.addEventListener('click',()=>{if(window.VadanaControls.toggle(panel,button))syncInputs();});
       panel.querySelector('[data-close]').addEventListener('click',close);
       panel.querySelector('[data-reset-width]').addEventListener('click',()=>{ delete settings.sideRatio; save(); sync(); });
       panel.querySelector('[data-reset-colors]').addEventListener('click',()=>{ if (settings.palettes) delete settings.palettes[settings.dark ? 'dark' : 'light']; save(); sync(); });
@@ -146,7 +150,7 @@
       handle.addEventListener('pointerup',end); handle.addEventListener('pointercancel',end); handle.addEventListener('lostpointercapture',end);
       window.addEventListener('pointermove',moveDrag); window.addEventListener('pointerup',endDrag); window.addEventListener('blur',endDrag);
       handle.addEventListener('keydown',event=>{ if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); const current = document.querySelector('[data-vp-pod=chat]').getBoundingClientRect().width; setWidth(current + (event.key === 'ArrowLeft' ? 16 : -16)); } });
-      document.addEventListener('keydown',keydown); window.addEventListener('resize',sync);
+      window.addEventListener('resize',sync);
       sync();
     }
     function moveDrag(event) {
@@ -160,12 +164,12 @@
     }
     function sync() { if (!dead) { applyColors(); syncGeometry(); } }
     return { mount, sync, destroy() {
-      dead = true; button?.remove(); panel?.remove(); handle?.remove();
-      document.removeEventListener('keydown',keydown); window.removeEventListener('resize',sync);
+      dead = true; close();button?.remove(); panel?.remove(); handle?.remove();
+      window.removeEventListener('resize',sync);
       endDrag(); window.removeEventListener('pointermove',moveDrag); window.removeEventListener('pointerup',endDrag); window.removeEventListener('blur',endDrag);
       for (const pod of managed) clearPod(pod);
       for (const name of Object.keys(colors)) root.style.removeProperty(`--vp-${name}`);
-      root.style.removeProperty('--vp-chat-width'); root.classList.remove('vp-resizing');
+      root.style.removeProperty('--vp-chat-width');root.style.removeProperty('--vp-chat-bottom');root.classList.remove('vp-resizing');
     } };
   } };
 })();

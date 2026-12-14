@@ -4,6 +4,9 @@
   if (window.__vadanaPlusLoaded) return;
   window.__vadanaPlusLoaded = true;
   const rates=window.VadanaPlaybackTiming.rates;
+  const controls=window.VadanaControls;
+  const speedPresets=[0.5,1,1.5,2];
+  let closeSpeedPresets;
   const key = 'vadana-plus-v1';
   let settings = { rate: 1, dark: true, chat: true, hideVideo: true };
   try {
@@ -13,7 +16,7 @@
     if (Number.isFinite(saved?.sideRatio) && saved.sideRatio > 0 && saved.sideRatio < 1) settings.sideRatio = saved.sideRatio;
     if (saved?.palettes && typeof saved.palettes === 'object') settings.palettes = saved.palettes;
   } catch { /* Storage can be disabled. */ }
-  let requireModule, controller, controllerView, speakerControl, audio, toolbar;
+  let requireModule, controller, controllerView, volume, audio, toolbar;
   let stopped = false, observer, pending = false, activeRate = 1;
   let initialLive=false;try{initialLive=/^\/VDNS[\w-]*\//i.test(window.top.location.pathname||'');}catch{}
   let extensionEnabled = false, audioMode='memory', liveMode=initialLive;
@@ -132,17 +135,18 @@
     if (audioEngine.status.state === 'error') { settings.rate = 1; save(); }
     updateControls();
   }
-  function setRate(rate) {
+  function setRate(rate,feedback=true) {
     if (!rates.valid(rate) || !audioEngine || !controller) return;
+    if(feedback)controls.notify('سرعت \u2066'+rate+'×\u2069');
     if(audioEngine.status.wantedRate===rate)return;
     settings.rate = rate;
     save();
     audioEngine.setRate(rate).catch(error => updateControls(error.message));
     updateControls();
   }
-  function stepRate(direction,input=toolbar?.querySelector('[data-speed]'),current=audioEngine?.status.wantedRate??activeRate){
+  function stepRate(direction,step=0.1,input=toolbar?.querySelector('[data-speed]'),current=audioEngine?.status.wantedRate??activeRate){
     if(!input||!audioEngine)return;
-    const value=Math.max(rates.min,Math.min(rates.max,(Math.round(current*10)+direction)/10));
+    const value=Math.max(rates.min,Math.min(rates.max,(Math.round(current*10)+direction*Math.round(step*10))/10));
     input.removeAttribute('aria-invalid');input.value=String(value);setRate(value);
   }
   function getPlaybackView(){
@@ -155,38 +159,15 @@
     }
     return controllerView;
   }
-  function adjustVolume(direction){
-    // The mounted native speaker control updates both recording media and the
-    // site's volume indicator, including when its slider is closed.
-    const view=getPlaybackView();
-    const model=view?.recordingSpeakerComponentModel;
-    if(model&&speakerControl?.props?.model!==model){
-      const owner=view._reactInternalFiber??view._reactInternals;
-      const fibers=owner?.child?[owner.child]:[];
-      while(fibers.length){
-        const fiber=fibers.pop(),component=fiber.stateNode;
-        if(component?.props?.model===model&&typeof component.getVolumeLevel==='function'){speakerControl=component;break;}
-        if(fiber.sibling)fibers.push(fiber.sibling);
-        if(fiber.child)fibers.push(fiber.child);
-      }
-    }
-    const speaker=model&&speakerControl?.props?.model===model?speakerControl:null;
-    const previous=speaker?.soundManager?.getVolumeLevel?.()??(Number.isFinite(audio?.lastVolumeLevel)?audio.lastVolumeLevel*100:view?.state?.lastVolumeLevel??100);
-    const volume=Math.max(0,Math.min(100,Math.round(previous)+5*direction));
-    if(volume===previous)return;
-    speaker?.getVolumeLevel(volume);
-    if(audio?.lastVolumeLevel!==volume/100)audio?.setVolume?.(volume);
-    view?.volumeChangedSync?.(volume);
-  }
   function statusText() {
     const s = audioEngine?.status;
     if (!s) return 'در انتظار موتور صدا…';
     if (s.error) return s.error + '؛ پخش مکث شد';
-    if (s.state === 'preparing') return ({download:'دریافت صوت',decode:'رمزگشایی صوت',assemble:'ساخت فایل صوتی',metadata:'آماده‌کردن پخش'}[s.stage]||'آماده‌سازی صوت')+': '+Math.round((s.progress||0)*100)+'٪';
+    if (s.state === 'preparing') return ({download:'دریافت صوت',decode:'رمزگشایی صوت',assemble:'ساخت فایل صوتی',metadata:'آماده‌کردن پخش'}[s.stage]||'آماده‌سازی صوت')+': '+Math.round((s.progress||0)*100)+'%';
+    if (s.visualWaiting) return 'در حال همگام‌سازی تصویر…';
     if (s.state === 'buffering') return 'در حال تکمیل بافر صوت…';
     if (s.state === 'seeking') return 'در حال تنظیم زمان صوت…';
     if (s.state === 'reconnecting') return 'اتصال دوباره؛ زمان پخش حفظ شده است';
-    if (s.visualWaiting) return 'در حال همگام‌سازی تصویر…';
     if (s.mediaWaiting) return 'در انتظار رسانه در زمان انتخاب‌شده…';
     return s.rate !== 1 ? (audioMode==='streaming'?'پخش تکه‌ای؛ حافظه کمتر':audioMode==='opus'?'پخش کم‌حافظه؛ آماده‌سازی سریع':'پخش از فایل کامل؛ حفظ زیر و بمی') : 'پخش عادی';
   }
@@ -202,6 +183,11 @@
     toolbar.querySelector('[data-speed-down]').disabled=!audioEngine||chosen<=rates.min;
     toolbar.querySelector('[data-speed-up]').disabled=!audioEngine||chosen>=rates.max;
     toolbar.querySelector('[data-speed-reset]').disabled=!audioEngine;
+    for(const value of speedPresets){
+      const preset=toolbar.querySelector(`[data-speed-preset="${value}"]`);
+      preset.disabled=!audioEngine;
+      preset.setAttribute('aria-pressed',String(value===chosen));
+    }
     toolbar.querySelector('[data-action=dark]').setAttribute('aria-pressed', String(settings.dark));
     toolbar.querySelector('[data-action=chat]').setAttribute('aria-pressed', String(settings.chat));
     toolbar.querySelector('[data-action=video]').setAttribute('aria-pressed', String(settings.hideVideo));
@@ -232,22 +218,47 @@
     if (!el) return;
     el.scrollTo({ top: end ? el.scrollHeight : 0, behavior: 'smooth' });
   }
+  let timePreview;
+  function hidePreview(){if(timePreview)timePreview.hidden=true;}
   function mapHover(event) {
-    if (!mapBar || !mapSegments.length) return;
+    if (!mapBar || !cuts?.preview || event.pointerType==='touch') return;
     const r = mapBar.getBoundingClientRect(), ratio = Math.max(0, Math.min(1, (event.clientX - r.left) / r.width));
-    const segment = mapSegments.find(s => ratio >= s.left && ratio <= s.right);
-    mapBar.title = segment ? mapLabels[segment.kind] + '\n' + mapKey : mapKey;
+    if(!r.width||event.clientX<r.left||event.clientX>r.right)return hidePreview();
+    const time=cuts.preview(ratio);
+    if(!timePreview){
+      timePreview=document.createElement('span');timePreview.id='vp-time-preview';
+      timePreview.dir='ltr';timePreview.setAttribute('aria-hidden','true');
+      document.body.append(timePreview);
+    }
+    const label=time.compact??time.full;
+    if(timePreview.textContent!==label)timePreview.textContent=label;
+    timePreview.hidden=false;
+    const half=timePreview.offsetWidth/2+5;
+    timePreview.style.left=Math.max(half,Math.min(window.innerWidth-half,event.clientX))+'px';
+    timePreview.style.bottom=Math.round(window.innerHeight-r.top+10)+'px';
+  }
+  function unbindPreview(){
+    mapBar?.removeEventListener('pointermove',mapHover);
+    mapBar?.removeEventListener('pointerenter',mapHover);
+    for(const kind of ['pointerleave','pointercancel','pointerdown'])mapBar?.removeEventListener(kind,hidePreview);
+    window.removeEventListener('blur',hidePreview);
+    window.removeEventListener('resize',hidePreview);
+    timePreview?.remove();timePreview=undefined;
   }
   function mountMap(bar) {
-    mapBar?.removeEventListener('pointermove', mapHover);
+    unbindPreview();
     mapBar?.classList.remove('vp-map-enabled');
     if (mapBar) { if (originalBarTitle === null) mapBar.removeAttribute('title'); else mapBar.setAttribute('title', originalBarTitle); }
     mapOverlay?.remove(); mapCursor?.remove();
     mapBar = bar;
     originalBarTitle = bar.getAttribute('title');
     bar.classList.add('vp-map-enabled');
-    bar.title = mapKey;
+    bar.removeAttribute('title');
     bar.addEventListener('pointermove', mapHover);
+    bar.addEventListener('pointerenter', mapHover);
+    for(const kind of ['pointerleave','pointercancel','pointerdown'])bar.addEventListener(kind,hidePreview);
+    window.addEventListener('blur',hidePreview);
+    window.addEventListener('resize',hidePreview);
     mapOverlay = document.createElement('div');
     mapOverlay.className = 'vp-recording-map';
     mapOverlay.setAttribute('role', 'img');
@@ -257,16 +268,14 @@
     mapCursor.setAttribute('aria-hidden', 'true');
     bar.append(mapOverlay, mapCursor);
     if (!mapButton?.isConnected) {
+      controls.close(mapHelp);
       mapHelp?.remove();
       mapButton = document.createElement('button');
       mapButton.type = 'button'; mapButton.textContent = 'رنگ‌ها';
       mapButton.setAttribute('aria-expanded', 'false');
       mapButton.setAttribute('aria-controls', 'vp-map-help');
       mapButton.title = 'راهنمای رنگ‌های نوار پیشرفت';
-      mapButton.addEventListener('click', () => {
-        mapHelp.hidden = !mapHelp.hidden;
-        mapButton.setAttribute('aria-expanded', String(!mapHelp.hidden));
-      });
+      mapButton.addEventListener('click',()=>controls.toggle(mapHelp,mapButton));
       toolbar.insertBefore(mapButton, toolbar.querySelector('small'));
       mapHelp = document.createElement('aside');
       mapHelp.id = 'vp-map-help'; mapHelp.dir = 'rtl'; mapHelp.hidden = true;
@@ -318,21 +327,68 @@
     if (cuts?.active) ratio = cuts.ratio();
     if (Number.isFinite(ratio)) mapCursor.style.left = `${Math.max(0, Math.min(1, ratio)) * 100}%`;
   }
-  function closeMapHelp(event) {
-    if (event.key === 'Escape' && mapHelp && !mapHelp.hidden) {
-      mapHelp.hidden = true; mapButton.setAttribute('aria-expanded', 'false'); mapButton.focus();
+  function bindSpeedPresets(input,choose){
+    const entry=toolbar.querySelector('.vp-speed-entry');
+    const panel=toolbar.querySelector('#vp-speed-presets');
+    function position(){
+      const rect=input.getBoundingClientRect();
+      const width=panel.offsetWidth;
+      const left=Math.max(8,Math.min(rect.left+(rect.width-width)/2,document.documentElement.clientWidth-width-8));
+      panel.style.left=Math.round(left)+'px';
     }
+    function close(){controls.close(panel);}
+    function stopPositioning(){
+      window.removeEventListener('resize',position);
+      toolbar.removeEventListener('scroll',position);
+    }
+    function open(){
+      if(input.disabled||!panel.hidden)return;
+      controls.show(panel,input,stopPositioning);
+      position();
+      window.addEventListener('resize',position);
+      toolbar.addEventListener('scroll',position);
+    }
+    input.addEventListener('click',open);
+    input.addEventListener('focus',open);
+    panel.addEventListener('keydown',event=>{
+      if(event.key==='Escape'){
+        event.preventDefault();event.stopPropagation();
+        input.focus({preventScroll:true});close();
+      }
+    });
+    // Let a pointer choice replace unfinished typing before blur can commit
+    // an intermediate speed and start preparing the wrong audio.
+    panel.addEventListener('mousedown',event=>event.preventDefault());
+    for(const value of speedPresets){
+      const button=toolbar.querySelector(`[data-speed-preset="${value}"]`);
+      button.addEventListener('click',()=>{
+        choose(value);
+        close();
+        input.blur();
+      });
+    }
+    entry.addEventListener('focusout',event=>{
+      if(!entry.contains(event.relatedTarget))close();
+    });
+    return close;
   }
   function mount() {
     if (toolbar?.isConnected) return;
+    closeSpeedPresets?.();
     toolbar = document.createElement('nav');
     toolbar.id = 'vadana-plus';
     toolbar.dir = 'rtl';
     toolbar.setAttribute('aria-label', 'ابزارهای وادانا پلاس');
     toolbar.innerHTML = `<strong>وادانا<span>پلاس</span></strong>${liveMode?'<em class="vp-live-badge">کلاس آنلاین</em>':`
       <div class="vp-speed-control" role="group" aria-label="سرعت پخش">
-        <span>سرعت</span><button type="button" data-speed-down aria-label="کاهش سرعت به اندازهٔ ۰٫۱" disabled>−</button>
-        <span class="vp-speed-entry"><input data-speed type="text" inputmode="decimal" role="spinbutton" aria-label="سرعت پخش" aria-valuemin="${rates.min}" aria-valuemax="${rates.max}" aria-valuenow="1" value="1" title="سرعت ۰٫۱ تا ۵؛ با گام ۰٫۱. عدد را تایپ کنید و Enter بزنید." disabled><button type="button" data-speed-reset aria-label="بازگشت سرعت به ۱×" title="بازگشت سرعت به ۱×" disabled>×</button></span><button type="button" data-speed-up aria-label="افزایش سرعت به اندازهٔ ۰٫۱" disabled>+</button>
+        <span>سرعت</span><button type="button" data-speed-down aria-label="کاهش سرعت به اندازهٔ 0.1" disabled>−</button>
+        <span class="vp-speed-entry">
+          <input data-speed type="text" inputmode="decimal" role="spinbutton" aria-label="سرعت پخش" aria-controls="vp-speed-presets" aria-expanded="false" aria-valuemin="${rates.min}" aria-valuemax="${rates.max}" aria-valuenow="1" value="1" disabled>
+          <span id="vp-speed-presets" role="group" aria-label="انتخاب سریع سرعت پخش" dir="ltr" popover="manual" hidden>
+            ${speedPresets.map(value=>`<button type="button" data-speed-preset="${value}" aria-label="سرعت ${value} برابر" disabled>${value}×</button>`).join('')}
+          </span>
+          <button type="button" data-speed-reset aria-label="بازگشت سرعت به 1×" title="بازگشت سرعت به 1×" disabled>×</button>
+        </span><button type="button" data-speed-up aria-label="افزایش سرعت به اندازهٔ 0.1" disabled>+</button>
       </div>
       <button type="button" data-action="skip-empty" aria-pressed="false" disabled>حذف بخش های خالی</button>`}
       <button type="button" data-action="dark" title="روشن یا خاموش کردن تم تاریک">☾ تاریک</button>
@@ -343,30 +399,31 @@
       <a class="vp-author" href="https://t.me/Ashix99" target="_blank" rel="noopener noreferrer" title="ساخته‌شده توسط @Ashix99؛ ارسال پیشنهاد در تلگرام" aria-label="ساخته‌شده توسط Ashix99؛ ارسال پیشنهاد در تلگرام"><span class="vp-author-copy"><span class="vp-author-prefix">ساخته‌شده توسط </span><bdi dir="ltr">@Ashix99</bdi><span class="vp-author-feedback"> — پیشنهاد یا بازخورد داری؟ در تلگرام پیام بده.</span></span></a>
       <small role="status" aria-live="polite"></small>`;
     const speedInput=toolbar.querySelector('[data-speed]');
-    function parseSpeed(text){
-      const normalized=text.trim().replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[٫,]/g,'.');
-      const plain=normalized.replace(/[x×]/ig,'');
-      if(!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(plain))return null;
-      const value=Number(plain);return rates.valid(value)?Math.round(value*10)/10:null;
-    }
-    function commitSpeed(){
-      const value=parseSpeed(speedInput.value);
-      if(value===null){speedInput.setAttribute('aria-invalid','true');updateControls('سرعت را بین ۰٫۱ تا ۵ و با گام ۰٫۱ وارد کنید.');return;}
+    function chooseSpeed(value){
       speedInput.removeAttribute('aria-invalid');speedInput.value=String(value);setRate(value);
     }
-    function stepSpeed(direction){
-      const current=parseSpeed(speedInput.value)??audioEngine?.status.wantedRate??activeRate;
-      stepRate(direction,speedInput,current);
+    function commitSpeed(){
+      const value=rates.parse(speedInput.value);
+      if(value===null){speedInput.setAttribute('aria-invalid','true');updateControls('سرعت را بین 0.1 تا 5 و با گام 0.1 وارد کنید.');return;}
+      chooseSpeed(value);
     }
-    if(speedInput) speedInput.addEventListener('change',commitSpeed);
+    function stepSpeed(direction){
+      const current=rates.parse(speedInput.value)??audioEngine?.status.wantedRate??activeRate;
+      stepRate(direction,0.1,speedInput,current);
+    }
+    if(speedInput){
+      closeSpeedPresets=bindSpeedPresets(speedInput,chooseSpeed);
+      speedInput.addEventListener('change',commitSpeed);
+    }
     if(speedInput) speedInput.addEventListener('keydown',event=>{
+      if(['Enter','Escape','ArrowUp','ArrowDown'].includes(event.key))closeSpeedPresets();
       if(event.key==='Enter'){event.preventDefault();commitSpeed();}
       if(event.key==='Escape'){speedInput.removeAttribute('aria-invalid');speedInput.value=String(audioEngine?.status.wantedRate||activeRate);updateControls();}
       if(event.key==='ArrowUp'||event.key==='ArrowDown'){event.preventDefault();stepSpeed(event.key==='ArrowUp'?1:-1);}
     });
     toolbar.querySelector('[data-speed-down]')?.addEventListener('click',()=>stepSpeed(-1));
     toolbar.querySelector('[data-speed-up]')?.addEventListener('click',()=>stepSpeed(1));
-    toolbar.querySelector('[data-speed-reset]')?.addEventListener('click',()=>{speedInput.removeAttribute('aria-invalid');speedInput.value='1';setRate(1);});
+    toolbar.querySelector('[data-speed-reset]')?.addEventListener('click',()=>chooseSpeed(1));
     toolbar.addEventListener('click', e => {
       const action = e.target.closest('button')?.dataset.action;
       if (action === 'start' || action === 'end') return recordingChat?recordingChat.scrollEdge(action==='end'):jumpChat(action === 'end');
@@ -401,12 +458,19 @@
     if(!seekControls&&cuts&&window.VadanaSeekControls)seekControls=window.VadanaSeekControls.create({
       controller,getTime:()=>audioEngine?.status.time??controller.currentTime,seek:time=>cuts.seekOriginal(time),
       shortcutActions:{
-        speedUp:()=>stepRate(1),speedDown:()=>stepRate(-1),
-        volumeUp:()=>adjustVolume(1),volumeDown:()=>adjustVolume(-1)
+        playPause(){
+          const start=document.querySelector('#play-recording-shim-button');
+          if(start){start.click();return;}
+          const playing=!wantsPlay();
+          mediaPlayback(playing);
+          controls.notify(playing?'پخش':'مکث');
+        },
+        speedUp:step=>stepRate(1,step),speedDown:step=>stepRate(-1,step),
+        volumeUp:step=>volume?.step(1,step),volumeDown:step=>volume?.step(-1,step)
       }
     });
     seekControls?.sync();
-    if (!downloads && window.VadanaDownloads) downloads = window.VadanaDownloads.create({controller, getAudio: () => audioEngine, toolbar});
+    if (!downloads && window.VadanaDownloads) downloads = window.VadanaDownloads.create({controller, getAudio: () => audioEngine, getScreen: () => screenVideo, getCuts:()=>cuts, toolbar});
     downloads?.sync();
     if(!recordingChat&&window.VadanaRecordingChat&&cuts)recordingChat=window.VadanaRecordingChat.create({controller,seek:time=>cuts.seekOriginal(time)});
     recordingChat?.sync();
@@ -418,12 +482,14 @@
       audio ||= findAudio();
       if (audio?.audioScheduler && audio.isAudioPlayerInitialized && window.VadanaFastAudio) {
         const engineFactory=audioMode==='streaming'?window.VadanaStreamingAudio:audioMode==='opus'?window.VadanaOpusAudio:window.VadanaFastAudio;
+        volume ||= window.VadanaVolume.create(audio,getPlaybackView);
         screenVideo ||= window.VadanaScreenVideo?.create(controller);
         audioEngine = engineFactory.create({ controller, player: audio, requireModule,screenVideo,onChange: engineChanged,
           onPlaybackState:syncPlayButton });
-        setRate(settings.rate);
+        setRate(settings.rate,false);
       }
     }
+    volume?.sync();
     mountMediaSession();
     applyLayout();
     updateMap();
@@ -440,35 +506,36 @@
     tick();
   }
   const timer = setInterval(tick, 1500);
-  document.addEventListener('keydown', closeMapHelp);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
   // Read-only, non-personal counters for diagnostics; no audio or chat retained.
   window.VadanaPlus = {
-    get diagnostics() { return { ready: !!audioEngine, rate: activeRate, audio: audioEngine?.status || null,
+    get diagnostics() { return { ready: !!audioEngine, rate: activeRate, volume:volume?.level, audio: audioEngine?.status || null,
       timeline: mapSegments.map(s => ({ ...s })), cuts: cuts?.status || null,chat:recordingChat?.status||null,screenVideo:screenVideo?.status||null }; },
     destroy() {
       if (stopped) return;
       stopped = true;
       if (controller?.playState === 'play') controller.updateTimeDisplay();
       activeRate = 1;
+      controls.destroy();
       destroyMediaSession();
       audioEngine?.destroy();
       screenVideo?.destroy();
+      volume?.destroy();
       clearInterval(timer); observer?.disconnect();
       document.removeEventListener('DOMContentLoaded', start);
       cuts?.destroy(); downloads?.destroy();
+      closeSpeedPresets?.();
       toolbar?.remove();
       chatSearch?.destroy();
       recordingChat?.destroy();
       recordingUI?.destroy();
       seekControls?.destroy();
       appearance?.destroy();
-      mapBar?.removeEventListener('pointermove', mapHover);
+      unbindPreview();
       mapBar?.classList.remove('vp-map-enabled');
       if (mapBar) { if (originalBarTitle === null) mapBar.removeAttribute('title'); else mapBar.setAttribute('title', originalBarTitle); }
       mapOverlay?.remove(); mapCursor?.remove(); mapHelp?.remove();
-      document.removeEventListener('keydown', closeMapHelp);
       Object.defineProperty(window, 'webpackJsonp', { configurable: true, enumerable: true, writable: true, value: jsonpOriginal });
       window.__vadanaPlusLoaded = false;
       for (const name of ['vp-active', 'vp-dark', 'vp-chat-expanded', 'vp-hide-video','vp-live']) document.documentElement.classList.remove(name);
@@ -482,6 +549,7 @@
     else if (!stopped) schedule();
   }
   function disableLive(){
+    controls.destroy();
     toolbar?.remove(); toolbar=undefined; chatSearch?.destroy(); chatSearch=undefined; appearance?.destroy(); appearance=undefined;
     for(const name of ['vp-active','vp-dark','vp-chat-expanded','vp-hide-video','vp-live'])document.documentElement.classList.remove(name);
   }

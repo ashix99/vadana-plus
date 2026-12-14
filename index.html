@@ -7,6 +7,9 @@
   <meta name="theme-color" content="#111721">
   <title>وادانا پلاس | دانلود افزونه و راهنمای نصب</title>
   <link rel="icon" href="icon.png" type="image/png">
+  <link rel="preload" href="extension/fonts/YekanBakh-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="extension/fonts/YekanBakh-Bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="extension/typography.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -27,10 +30,10 @@
         <h1 id="title">وادانا <span>پلاس</span></h1>
         <p>ضبط کلاس‌های وادانا رو با سرعت دلخواه ببین، توی چت بگرد و صدای کامل کلاس رو ذخیره کن.</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/ashix99/vadana-plus/releases/download/v2.2.6/vadana-class-plus-2.2.6.zip">دانلود افزونه <span aria-hidden="true">↓</span></a>
+          <a class="primary" href="downloads/vadana-class-plus-2.2.11.zip" download>دانلود افزونه <span aria-hidden="true">↓</span></a>
           <a class="secondary" href="#install">راهنمای نصب</a>
         </div>
-        <p class="release"><a href="https://github.com/ashix99/vadana-plus/releases/tag/v2.2.6">نسخهٔ <bdi dir="ltr">2.2.6</bdi></a><span aria-hidden="true"> · </span><bdi dir="ltr" lang="en">Chrome / Edge</bdi><span aria-hidden="true"> · </span><bdi dir="ltr">3.3 MiB</bdi></p>
+        <p class="release"><a href="https://github.com/ashix99/vadana-plus/releases/tag/v2.2.11">نسخهٔ <bdi dir="ltr">2.2.11</bdi></a><span aria-hidden="true"> · </span><bdi dir="ltr" lang="en">Chrome / Edge</bdi><span aria-hidden="true"> · </span><bdi dir="ltr">3.4 MiB</bdi></p>
       </div>
 
       <figure class="player" aria-label="طرح نمونه از نوار پخش و چت وادانا پلاس">
@@ -66,7 +69,7 @@
       <div class="feature-list">
         <article>
           <h3>سرعت و پرش دلخواه</h3>
-          <p>سرعت پخش از ۰٫۱× تا ۵×، تنظیم فاصلهٔ پرش عقب و جلو و میان‌برهای قابل تغییر.</p>
+          <p>سرعت رو از <bdi dir="ltr">0.1×</bdi> تا <bdi dir="ltr">5×</bdi> انتخاب کن. فاصلهٔ پرش و میان‌برها رو از چرخ‌دندهٔ کنار پخش تغییر بده.</p>
         </article>
         <article>
           <h3>نوار رنگی ضبط</h3>
@@ -77,8 +80,12 @@
           <p>پیام‌ها رو جست‌وجو یا کپی کن و با کلیک روی زمان پیام، به همون لحظه از ضبط برو.</p>
         </article>
         <article>
-          <h3>دانلود صدا و فایل‌های کلاس</h3>
-          <p>صدای کامل ضبط رو با سرعت اصلی به‌صورت MP3 ذخیره کن یا فایل‌های آموزشی قابل دریافت رو بگیر.</p>
+          <h3>دانلود صدا و فیلم</h3>
+          <p>صدای کلاس رو با فرمت MP3 یا فیلم اشتراک صفحه رو همراه صدا با فرمت FLV بگیر. می‌تونی کل جلسه یا فقط بخش‌های انتخابی رو ذخیره کنی.</p>
+        </article>
+        <article>
+          <h3>دانلود فایل‌های آموزشی</h3>
+          <p>فایل در حال نمایش رو جدا دانلود کن یا همهٔ فایل‌های قابل دریافت جلسه رو در یک ZIP بگیر.</p>
         </article>
         <article>
           <h3>ظاهر قابل تنظیم</h3>
@@ -101,22 +108,23 @@
           <p>محتویات ZIP جدید رو روی فایل‌های پوشهٔ نصب قبلی کپی کن، در صفحهٔ افزونه‌ها روی <bdi dir="ltr">Reload</bdi> بزن و تب ضبط رو تازه‌سازی کن.</p>
         </details>
         <details>
-          <summary>چه وقت فایل MP3 قابل ذخیره است؟</summary>
-          <p>در منوی دانلود، آماده‌سازی MP3 رو شروع کن. وقتی تبدیل کامل شد، روی «ذخیرهٔ فایل MP3» بزن. اگر صدای کامل قبلاً برای پخش آماده شده باشه، افزونه از همون صدا استفاده می‌کنه.</p>
+          <summary>چطور فقط بخش‌های دلخواهم رو دانلود کنم؟</summary>
+          <p>در منوی «دانلود»، بازهٔ فیلم و صدا به‌طور پیش‌فرض با نوار پخش یکیه. می‌تونی کل کلاس، بخش‌های صدادار، بخش‌های تصویردار یا هر بخشی که صدا یا تصویر داره رو انتخاب کنی. MP3 یا FLV رو آماده کن و بعد «ذخیره» رو بزن. فایل با سرعت اصلی ضبط ذخیره می‌شه.</p>
+          <p>فیلم FLV فقط اشتراک صفحه و صدای ضبط رو داره. برای برش وسط فیلم، مرورگر باید بتونه ویدئوی H.264 بسازه. چت و اسلایدهای جداگانه وارد فیلم نمی‌شن.</p>
         </details>
         <details>
           <summary>چطور توی کلاس آنلاین فعالش کنم؟</summary>
           <p>از پنجرهٔ افزونه «ظاهر کلاس آنلاین» رو روشن کن. تم و اندازهٔ پنل‌ها بدون تازه‌سازی تب اعمال می‌شن. کنترل سرعت و پرش زمانی برای ضبط کلاس در دسترسه.</p>
         </details>
         <details>
-          <summary>چرا دانلود فایل در حال نمایش غیرفعاله؟</summary>
-          <p>این دکمه وقتی فعال می‌شه که وادانا برای فایل آموزشیِ در حال نمایش لینک دانلود داشته باشه. برای دیدن فایل‌های قابل دریافت جلسه، منوی «دانلود» رو باز کن.</p>
+          <summary>چرا فایل در حال نمایش دانلود نمی‌شه؟</summary>
+          <p>برای دریافت فایل، وادانا باید لینک دانلودش رو در اختیار شما گذاشته باشه. اگه استاد فقط صفحه‌اش رو به اشتراک گذاشته، فایل اصلی از روی تصویر قابل دریافت نیست.</p>
         </details>
         <details>
           <summary>حریم خصوصی و بررسی فایل نصب</summary>
           <p>تبدیل MP3 در مرورگر انجام می‌شه. فایل‌های جلسه از وادانا دریافت می‌شن و افزونه محتوای کلاس رو برای پردازش به سرویس بیرونی نمی‌فرسته.</p>
           <p>اثر انگشت فایل ZIP <bdi dir="ltr">SHA-256</bdi></p>
-          <code class="checksum" dir="ltr">01f000cb754887c2cbf40795b919d68b03e25408c23857b3c940fc0a72f20693</code>
+          <code class="checksum" dir="ltr">72280b4799735decd8c34cd658ab1b903f5f1e59337aca91e3b87f141cad88a6</code>
         </details>
       </div>
     </section>

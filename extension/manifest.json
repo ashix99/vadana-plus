@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Vadana Class Plus | وادانا پلاس",
-  "version": "2.2.6",
+  "version": "2.2.11",
   "description": "پخش سریع صوت، حالت کم‌حافظه WebCodecs/Opus، نوار فشردهٔ محتوا، دانلود فایل‌ها، تم دلخواه و چت خوانا در ضبط وادانا",
   "minimum_chrome_version": "111",
   "permissions": [
@@ -23,6 +23,12 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
+  "web_accessible_resources": [
+    {
+      "resources": ["fonts/*.woff2"],
+      "matches": ["https://*.ec.iau.ir/*"]
+    }
+  ],
   "content_scripts": [
     {
       "matches": [
@@ -32,6 +38,7 @@
         "early-theme.js"
       ],
       "css": [
+        "content-typography.css",
         "theme.css"
       ],
       "run_at": "document_start",
@@ -57,14 +64,17 @@
         "vendor/soundtouch.js",
         "vendor/lame.min.js",
         "timeline.js",
+        "control-ui.js",
         "chat-search.js",
         "recording-chat.js",
         "recording-ui.js",
         "appearance.js",
+        "volume.js",
         "screen-video.js",
         "playback-timing.js",
         "audio-recovery.js",
         "mp3-export.js",
+        "video-export.js",
         "fast-audio.js",
         "streaming-audio.js",
         "opus-audio.js",

@@ -9,7 +9,7 @@
   function create(isExpanded, options={}) {
     let pod, area, button, panel, input, count, previous, next, observer, timer;
     let open = false, queryText = '', matches = [], current = -1;
-    const digits = number => number.toLocaleString('fa-IR');
+    const digits = number => number.toLocaleString('en-US');
     function clearMarks() {
       for (const el of matches) el.classList.remove('vp-chat-hit', 'vp-chat-current');
       matches = []; current = -1;
@@ -46,28 +46,30 @@
       }
       status();
     }
-    function close(focus = true) {
+    function closed(){
+      clearTimeout(timer);
       open = false;
-      if (panel) panel.hidden = true;
-      button?.setAttribute('aria-expanded', 'false');
       clearMarks();
-      if (focus && button?.isConnected && isExpanded()) button.focus();
+    }
+    function close(focus = true) {
+      window.VadanaControls.close(panel,focus&&isExpanded());
     }
     function toggle() {
       if (open) return close();
-      open = true; panel.hidden = false; button.setAttribute('aria-expanded', 'true');
+      open = true;window.VadanaControls.show(panel,button,closed);
       input.focus(); refresh(true);
     }
-    function detach(keepOpen = false) {
+    function detach() {
+      close(false);
       clearTimeout(timer); observer?.disconnect(); clearMarks();
       button?.remove(); panel?.remove();
       button = panel = input = count = previous = next = undefined;
       area = pod = undefined;
-      if (!keepOpen) open = false;
+      open=false;
     }
     function mount(nextArea) {
       const reopen = open && isExpanded();
-      detach(true);
+      detach();
       area = nextArea;
       pod = area.closest('[id^=connectPod]');
       const controls = pod?.querySelector('[class^=podControls--]');
@@ -91,19 +93,17 @@
       input.addEventListener('keydown', event => {
         if (event.key === 'Enter') { event.preventDefault(); move(event.shiftKey ? -1 : 1); }
       });
-      panel.addEventListener('keydown', event => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-      });
       observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(() => refresh(false), 120); });
       observer.observe(area, { childList: true, subtree: true, characterData: true });
-      open = reopen; panel.hidden = !open; button.setAttribute('aria-expanded', String(open));
+      open=reopen;
+      if(open)window.VadanaControls.show(panel,button,closed);
       refresh(false);
     }
     return {
       sync() {
         if (!isExpanded() && open) close(false);
         const nextArea = options.getArea?.() || (!options.getArea&&document.querySelector('#chatContentArea'));
-        if (!nextArea) { if (button) detach(true); area = undefined; return; }
+        if (!nextArea) { if (button) detach(); area = undefined; return; }
         if (nextArea !== area || !button?.isConnected || !panel?.isConnected) mount(nextArea);
         if (!button) return;
         button.hidden = !isExpanded();

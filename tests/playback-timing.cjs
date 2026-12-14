@@ -83,4 +83,45 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension/playback-ti
     assert.equal(coupled.position,undefined);assert.equal(c.currentTime,12);assert.equal(starts,1);
     console.log('PASS audio clock stops during independent picture buffering and resumes at the same time');
   }finally{coupled.destroy();}
+  Object.assign(video,{currentTime:7,duration:2000,playbackRate:1,readyState:4,paused:false,
+    pause(){this.paused=true;},async play(){this.paused=false;}});
+  let audioTime=205,rate=2;
+  const movies=context.window.VadanaPlaybackTiming.create({
+    controller:c,update:t=>{c.currentTime=t;},time:()=>audioTime,getRate:()=>rate,
+    suspend(){},resume(){},change(){},fail(error){throw error;}
+  });
+  try{
+    movies.startMovies();
+    assert.equal(video.playbackRate,2);
+    for(let i=0;i<3000;i++){
+      if(i===500)rate=3;
+      if(i===1000)rate=5;
+      if(i===2200)rate=.5;
+      if(i===2600)rate=1;
+      if(i%237===0)video.playbackRate=1;
+      video.currentTime+=.05*video.playbackRate*.993;
+      audioTime+=.05*rate;
+      movies.syncPicture(true,true);
+      assert.equal(video.playbackRate,rate);
+      assert.ok(Math.abs(audioTime-198-video.currentTime)<.23,'no cumulative drift in the middle of a clip');
+    }
+    video.readyState=1;movies.syncPicture(true,true);
+    assert.equal(movies.position,audioTime);
+    video.readyState=4;movies.syncPicture(true,true);
+    assert.equal(movies.held,false);
+    video.seeking=true;movies.syncPicture(true,true);
+    assert.equal(movies.held,true,'a delayed native clip seek holds the recording clock');
+    video.seeking=false;movies.syncPicture(true,true);
+    assert.equal(movies.held,false);
+    video.paused=true;const stopped=video.currentTime;
+    audioTime+=12;movies.syncPicture(true,true);
+    assert.equal(video.currentTime,stopped);assert.equal(video.paused,true);
+    video.paused=false;rate=4;movies.syncPicture(true,true);
+    assert.equal(video.currentTime,stopped,'a presenter pause resets the clip origin');
+    movies.syncPicture(true,false);assert.equal(video.paused,true);
+    movies.syncPicture(true,true);assert.equal(video.paused,false);
+    assert.equal(video.playbackRate,4);
+    console.log('PASS 150s continuous shared video with offset, drift, rate resets, buffering and presenter pauses');
+  }finally{movies.destroy();}
+  assert.equal(video.playbackRate,1);
 })().catch(error=>{console.error(error);process.exitCode=1;});

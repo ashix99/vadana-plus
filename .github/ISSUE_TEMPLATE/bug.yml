@@ -9,14 +9,14 @@ body:
     id: extension-version
     attributes:
       label: نسخهٔ افزونه
-      placeholder: 2.2.6
+      placeholder: 2.2.11
     validations:
       required: true
   - type: input
     id: browser
     attributes:
       label: مرورگر و نسخه
-      placeholder: 'Edge ۱۴۳ در Windows'
+      placeholder: 'Edge 143 در Windows'
     validations:
       required: true
   - type: textarea

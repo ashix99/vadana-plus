@@ -119,41 +119,54 @@
     }
   }
   function create({controller,sampleRate,prepare,resident,openSource}){
-    let completed;
-    return async function exportMp3({signal,progress=()=>{}}={}){
+    let completed,completedKey;
+    return async function exportMp3({signal,progress=()=>{},plan}={}){
       if(signal?.aborted)throw cancelled();
-      if(completed){progress(1,'encode');return completed;}
+      const end=controller.getRecordingStopTime(), start=Number(controller.getRecordingStartTime?.()??controller.recordingStartTime)||0;
+      const spans=plan?plan.segments:[{start,end,offset:0}];
+      if(!spans.length||spans.some(s=>!(s.end>s.start&&s.start>=start&&s.end<=end)))throw Error('بازهٔ دانلود معتبر نیست');
+      const key=JSON.stringify(spans.map(s=>[s.start,s.end]));
+      if(completed&&completedKey===key){progress(1,'encode');return completed;}
       const waitForAudio=prepare();
       if(waitForAudio){
         progress(0,'prepare');
         await abortable(waitForAudio,signal);
       }
       if(signal?.aborted)throw cancelled();
-      const end=controller.getRecordingStopTime(), start=Number(controller.getRecordingStartTime?.()??controller.recordingStartTime)||0;
-      const firstSample=Math.max(0,Math.round(start*sampleRate)),lastSample=Math.ceil(end*sampleRate);
+      // Round absolute boundaries once. Feed all selected PCM to a single
+      // encoder, without adding MP3 delay or padding at each splice.
+      const ranges=spans.map(s=>[Math.round(s.start*sampleRate),s.end===end?Math.ceil(end*sampleRate):Math.round(s.end*sampleRate)]);
+      const frames=ranges.reduce((total,[lo,hi])=>total+hi-lo,0);
       const wav=resident?.();
       const {check=()=>{},readWindow}=wav?{}:openSource();
       async function* read(){
-        if(wav){
-          const readFrames=sampleRate*4;
-          for(let offset=firstSample;offset<lastSample;offset+=readFrames){
+        let pcm,base=0,readCount=0;
+        for(const [lo,hi]of ranges){
+          for(let offset=lo;offset<hi;){
             if(signal?.aborted)throw cancelled();
-            const bytes=wav.slice(44+offset*2,44+Math.min(lastSample,offset+readFrames)*2);
-            yield new Int16Array(await abortable(bytes.arrayBuffer(),signal));
-          }
-        }else{
-          for(let offset=firstSample;offset<lastSample;){
-            if(signal?.aborted)throw cancelled();
-            check();progress(Math.min(.999,(offset-firstSample)/(lastSample-firstSample)),'read');
-            const pcm=await abortable(readWindow(offset/sampleRate),signal);
-            const next=pcm.end>=end?lastSample:Math.round(pcm.end*sampleRate);
-            if(next<=offset)throw Error('پیشرفت دریافت صوت متوقف شد');
-            yield pcm.data.subarray(0,next-offset);
-            offset=next;
+            let next;
+            if(wav){
+              next=Math.min(hi,offset+sampleRate*4);
+              const bytes=wav.slice(44+offset*2,44+next*2);
+              yield new Int16Array(await abortable(bytes.arrayBuffer(),signal));
+            }else{
+              if(!pcm||offset>=base+pcm.length){
+                check();progress(Math.min(.999,readCount/frames),'read');
+                const chunk=await abortable(readWindow(offset/sampleRate),signal);
+                base=offset;
+                const limit=chunk.end>=end?Math.ceil(end*sampleRate):Math.round(chunk.end*sampleRate);
+                pcm=chunk.data.subarray(0,Math.max(0,limit-base));
+              }
+              next=Math.min(hi,base+pcm.length);
+              if(next<=offset)throw Error('پیشرفت دریافت صوت متوقف شد');
+              yield pcm.subarray(offset-base,next-base);
+            }
+            readCount+=next-offset;offset=next;
           }
         }
       }
-      completed=await encode({sampleRate,frames:lastSample-firstSample,read,signal,check,progress});
+      completed=await encode({sampleRate,frames,read,signal,check,progress});
+      completedKey=key;
       return completed;
     };
   }
