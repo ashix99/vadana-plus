@@ -1,5 +1,6 @@
 """Check the tracked installation ZIP against the published extension files."""
 
+import hashlib
 import json
 from pathlib import Path
 from zipfile import ZipFile
@@ -28,3 +29,11 @@ with ZipFile(archive) as package:
             raise SystemExit(f"Package contents differ: {name}")
 
 print(f"{archive.name} matches all {len(files)} extension files.")
+
+page = (ROOT / "index.html").read_text(encoding="utf-8")
+checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
+if f'href="downloads/{archive.name}"' not in page:
+    raise SystemExit("Product page does not link to the current ZIP")
+if f'<code class="checksum" dir="ltr">{checksum}</code>' not in page:
+    raise SystemExit("Product page SHA-256 does not match the ZIP")
+print("Product page download and checksum verified.")

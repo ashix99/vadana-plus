@@ -67,6 +67,15 @@ h1 span { color: var(--accent); }
 .timeline span:nth-child(4) { background: #a986e8; }
 .section { border-block-start: 1px solid var(--line); padding-block: 2.3rem 3.4rem; scroll-margin-block-start: 1rem; }
 h2 { font-size: clamp(1.45rem, 4vw, 2.02rem); line-height: 1.5; margin-block-end: 1.35rem; }
+#screenshots h2 { margin-block-end: .25rem; }
+#screenshots p { color: var(--muted); font-size: .95rem; }
+.shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin-block-start: 1.35rem; }
+.shots a { display: block; border: 1px solid var(--line); border-radius: var(--lc-radius); overflow: hidden; background: var(--panel); }
+.shots a:hover { border-color: var(--accent); }
+.shots img { display: block; width: 100%; height: auto; }
+#screenshots summary { margin-block-start: 1.25rem; width: fit-content; color: var(--accent); cursor: pointer; }
+#screenshots details .shots { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+@media (max-width: 750px) { .shots { grid-template-columns: 1fr; gap: .9rem; } }
 .feature-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .8rem; }
 .feature-list article, .install-card { padding: 1rem 1.15rem; border: 1px solid var(--line); border-radius: var(--lc-radius); background: var(--panel); }
 h3 { font-size: .98rem; margin-block-end: .35rem; }

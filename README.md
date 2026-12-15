@@ -4,6 +4,10 @@
 
 [![آزمون‌های خودکار](https://github.com/ashix99/vadana-plus/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/ashix99/vadana-plus/actions/workflows/check.yml)
 
+<p align="center"><a href="docs/screenshots/live-cover.webp"><img src="docs/screenshots/live-cover.webp" width="49%" alt="نمای هم‌زمان اسلاید، فهرست حاضران و چت در کلاس آنلاین"></a> <a href="docs/screenshots/replay-cover.webp"><img src="docs/screenshots/replay-cover.webp" width="49%" alt="پخش کلاس ضبط‌شده با سرعت دلخواه، نوار رنگی و چت همگام"></a></p>
+
+<p align="center"><a href="https://ashix99.github.io/vadana-plus/#screenshots">تصاویر بیشتر و مقایسهٔ قبل و بعد از نصب</a></p>
+
 <h2 align="right"><img src="docs/install.svg" alt="نصب و به‌روزرسانی"></h2>
 
 1. از بخش **Assets** در صفحهٔ آخرین نسخه، فایل `vadana-class-plus-….zip` را بگیرید و از حالت فشرده خارج کنید.
