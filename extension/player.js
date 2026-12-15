@@ -11,7 +11,7 @@
   let settings = { rate: 1, dark: true, chat: true, hideVideo: true };
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    for (const k of ['dark', 'chat', 'hideVideo','liveColumns']) if (typeof saved?.[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['dark', 'chat', 'hideVideo','liveColumns','recordingColumns']) if (typeof saved?.[k] === 'boolean') settings[k] = saved[k];
     if (rates.valid(saved?.rate)) settings.rate = saved.rate;
     if (Number.isFinite(saved?.sideRatio) && saved.sideRatio > 0 && saved.sideRatio < 1) settings.sideRatio = saved.sideRatio;
     if (Number.isFinite(saved?.attendeesRatio) && saved.attendeesRatio > 0 && saved.attendeesRatio < 1) settings.attendeesRatio = saved.attendeesRatio;
@@ -173,12 +173,17 @@
     if (s.mediaWaiting) return 'در انتظار رسانه در زمان انتخاب‌شده…';
     return s.rate !== 1 ? (audioMode==='streaming'?'پخش تکه‌ای؛ حافظه کمتر':audioMode==='opus'?'پخش کم‌حافظه؛ آماده‌سازی سریع':'پخش از فایل کامل؛ حفظ زیر و بمی') : 'پخش عادی';
   }
-  const expandedChat = () => settings.chat && !(liveMode && settings.liveColumns);
+  const columnKey = () => liveMode ? 'liveColumns' : 'recordingColumns';
+  const columnsRequested = () => settings[columnKey()] === true;
+  const expandedChat = () => settings.chat && !columnsRequested();
+  const searchEnabled = () => settings.chat || columnsRequested();
   function updateControls(message) {
     if (!toolbar) return;
     const speedInput=toolbar.querySelector('[data-speed]'),chosen=audioEngine?.status.wantedRate||activeRate;
+    for (const [action,value] of [['dark',settings.dark],['chat',expandedChat()],['columns',columnsRequested()],['video',settings.hideVideo]]) {
+      toolbar.querySelector('[data-action='+action+']')?.setAttribute('aria-pressed',String(value));
+    }
     if(!speedInput){
-      for(const [action,value]of [['dark',settings.dark],['chat',expandedChat()],['columns',!!settings.liveColumns],['video',settings.hideVideo]])toolbar.querySelector('[data-action='+action+']')?.setAttribute('aria-pressed',String(value));
       const status=toolbar.querySelector('[role=status]'), text=message||'ظاهر کلاس آنلاین؛ بدون تغییر صدا';
       if(status && status.textContent!==text)status.textContent=text;
       return;
@@ -193,9 +198,6 @@
       preset.disabled=!audioEngine;
       preset.setAttribute('aria-pressed',String(value===chosen));
     }
-    toolbar.querySelector('[data-action=dark]').setAttribute('aria-pressed', String(settings.dark));
-    toolbar.querySelector('[data-action=chat]').setAttribute('aria-pressed', String(settings.chat));
-    toolbar.querySelector('[data-action=video]').setAttribute('aria-pressed', String(settings.hideVideo));
     const cutButton = toolbar.querySelector('[data-action=skip-empty]');
     if (cutButton) cutButton.disabled = !cuts;
     const status = toolbar.querySelector('[role=status]');
@@ -401,7 +403,7 @@
       <button type="button" data-action="skip-empty" aria-pressed="false" disabled>حذف بخش های خالی</button>`}
       <button type="button" data-action="dark" title="روشن یا خاموش کردن تم تاریک">☾ تاریک</button>
       <button type="button" data-action="chat" title="باز و بسته کردن چت تمام‌ارتفاع">↕ چت</button>
-      ${liveMode?'<button type="button" data-action="columns" aria-pressed="false">حاضران کنار چت</button>':''}
+      <button type="button" data-action="columns" aria-pressed="false">حاضران کنار چت</button>
       ${liveMode?'':`<button type="button" data-action="start" title="اولین پیام چت">↑ اول</button>
       <button type="button" data-action="end" title="آخرین پیام چت">↓ آخر</button>`}
       <button type="button" data-action="video" title="پنهان کردن پنل دوربین VIDEO؛ محتوای SHARE باقی می‌ماند">بدون VIDEO</button>
@@ -435,12 +437,12 @@
     toolbar.querySelector('[data-speed-reset]')?.addEventListener('click',()=>chooseSpeed(1));
     toolbar.addEventListener('click', e => {
       const action = e.target.closest('button')?.dataset.action;
-      if (liveMode && action === 'columns') {
-        settings.liveColumns = !settings.liveColumns;
+      if (action === 'columns') {
+        settings[columnKey()] = !columnsRequested();
         save(); applyLayout(); return;
       }
-      if (liveMode && action === 'chat' && settings.liveColumns) {
-        settings.liveColumns = false;
+      if (action === 'chat' && columnsRequested()) {
+        settings[columnKey()] = false;
         settings.chat = true;
         save(); applyLayout(); return;
       }
@@ -449,7 +451,7 @@
       if (field) { settings[field] = !settings[field]; save(); applyLayout(); }
     });
     document.body.append(toolbar);
-    appearance ||= window.VadanaAppearance?.create(settings, save, applyLayout, expandedChat);
+    appearance ||= window.VadanaAppearance?.create(settings, save, applyLayout, columnsRequested);
     appearance?.mount(toolbar);
     document.documentElement.classList.add('vp-active');
     applyLayout();
@@ -462,7 +464,7 @@
       liveMode = initialLive || !!document.querySelector('#actionBar, #chatTypingArea, #meetingAreaCanvas');
       if(liveMode){
         mount(); applyLayout();
-        if(!chatSearch&&window.VadanaChatSearch)chatSearch=window.VadanaChatSearch.create(()=>settings.chat || settings.liveColumns);
+        if(!chatSearch&&window.VadanaChatSearch)chatSearch=window.VadanaChatSearch.create(searchEnabled);
         chatSearch?.sync();
       }
       return;
@@ -492,7 +494,7 @@
     downloads?.sync();
     if(!recordingChat&&window.VadanaRecordingChat&&cuts)recordingChat=window.VadanaRecordingChat.create({controller,seek:time=>cuts.seekOriginal(time)});
     recordingChat?.sync();
-    if (!chatSearch && window.VadanaChatSearch) chatSearch = window.VadanaChatSearch.create(() => settings.chat,recordingChat?{
+    if (!chatSearch && window.VadanaChatSearch) chatSearch = window.VadanaChatSearch.create(searchEnabled,recordingChat?{
       getArea:()=>recordingChat.getArea(),onNavigate:()=>recordingChat.pauseFollowing(),messageSelector:'[data-vp-chat-message]',scopeLabel:'جست‌وجو در تمام پیام‌های ضبط'
     }:{});
     chatSearch?.sync();

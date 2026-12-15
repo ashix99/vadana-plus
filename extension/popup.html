@@ -2,7 +2,9 @@
 <html lang="fa" dir="rtl">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>وادانا پلاس</title><link rel="stylesheet" href="typography.css"><link rel="stylesheet" href="popup.css"><script src="popup.js" defer></script></head>
 <body>
-  <header><img src="icons/icon48.png" width="40" height="40" alt=""><div><h1>وادانا پلاس</h1><span id="version"></span></div></header>
+  <header><img src="icons/icon48.png" width="40" height="40" alt=""><div><h1>وادانا پلاس</h1><span id="version"></span></div><button id="check-update" type="button">بررسی آپدیت</button></header>
+  <div id="update-result" role="status" aria-live="polite" hidden></div>
+  <script src="update-ui.js" defer></script>
   <div class="power-row"><div><strong>افزونه برای ضبط کلاس</strong><p id="power-label">در حال خواندن تنظیمات…</p></div><button id="power" type="button" role="switch" aria-checked="false" aria-label="روشن یا خاموش کردن وادانا پلاس" disabled><span></span></button></div>
   <p class="hint">این کلید روی همهٔ ضبط‌های وادانا در همین مرورگر اعمال می‌شود. با تغییرش، تب‌های بازِ کلاس بازخوانی می‌شوند و پخش از ابتدا شروع می‌شود.</p>
   <p class="hint">خاموش‌کردن، تنظیمات رنگ و اندازهٔ ذخیره‌شده را پاک نمی‌کند.</p>

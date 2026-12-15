@@ -3,8 +3,9 @@
   'use strict';
   const colors = { bg: 'زمینه', panel: 'پنل و نوارها', message: 'پیام‌های چت', fg: 'متن', muted: 'متن فرعی', border: 'خط دور', accent: 'رنگ اصلی', selected: 'انتخاب‌شده', focus: 'فوکوس' };
   const validColor = value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
-  window.VadanaAppearance = { create(settings, save, applyLayout, expandedChat = () => settings.chat && !settings.liveColumns) {
+  window.VadanaAppearance = { create(settings, save, applyLayout, columnsRequested) {
     const root = document.documentElement;
+    const expandedChat = () => settings.chat && !columnsRequested();
     const managed = new Set();
     let panel, button, handle, rowHandle, split, drag, dead = false;
     const gap = 14;
@@ -57,11 +58,13 @@
     }
     function nativePercent(pod, name) { return parseFloat(pod.style[name]?.replace(/^calc\(/, '')); }
     // Work in the shared pod canvas, leaving the meeting toolbar and any other pods intact.
-    function liveSplit(side, chat, video, reflow) {
-      if (!chat || !root.classList.contains('vp-live')) return;
+    function attendeeSplit(side, chat, video, reflow) {
+      if (!chat) return;
       const users = side.find(p => p.querySelector('#attendeeVirtualGrid') ||
         p.querySelector('[id^=attendeeItemDiv-],h2[aria-label="Attendees" i]'));
-      const parent = chat.offsetParent;
+      // A fixed, full-height chat has no offsetParent. Use the native sibling
+      // canvas so the columns button also works from the default expanded view.
+      const parent = expandedChat() ? users?.offsetParent : chat.offsetParent;
       if (!users || !parent || users.offsetParent !== parent) return;
       const rows = side.filter(p => !(settings.hideVideo && video.includes(p)))
         .sort((a,b) => nativePercent(a,'top') - nativePercent(b,'top'));
@@ -73,7 +76,7 @@
         nativePercent(rows[last],'top') + nativePercent(rows[last],'height');
       const top = parent.clientHeight * start / 100;
       const space = parent.clientHeight * (Math.min(100,end)-start) / 100 - gap;
-      if (!(space >= (settings.liveColumns && parent.clientWidth >= 520 ? 140 : 215)) || top < 0 || !Number.isFinite(space)) return;
+      if (!(space >= (columnsRequested() && parent.clientWidth >= 520 ? 140 : 215)) || top < 0 || !Number.isFinite(space)) return;
       const min = Math.min(32, Math.max(10, Math.ceil(8500 / space)));
       const max = Math.max(37, Math.min(90, Math.floor(100 - 15500 / space)));
       const percent = Math.max(min, Math.min(max, Math.round((settings.attendeesRatio ?? .4) * 100)));
@@ -132,13 +135,14 @@
       const nativeLeft = chat && nativePercent(chat, 'left');
       const side = chat ? pods.filter(p => Math.abs(nativePercent(p, 'left') - nativeLeft) < 2) : [];
       const reflow = settings.hideVideo && video.some(v => side.includes(v));
-      split = liveSplit(side,chat,video,reflow);
-      columns = !!(settings.liveColumns && split && split.parentWidth >= 520 && share && chat.offsetParent === share.offsetParent);
+      split = attendeeSplit(side,chat,video,reflow);
+      const canPlace = !!(split && split.parentWidth >= 520 && share && split.users.offsetParent === share.offsetParent);
+      columns = columnsRequested() && canPlace;
       const w = desiredWidth();
       const columnButton = document.querySelector?.('#vadana-plus [data-action=columns]');
       if (columnButton) {
-        columnButton.disabled = !columns && !settings.liveColumns && (!split || split.parentWidth < 520 || !share);
-        columnButton.title = !columns && (columnButton.disabled || settings.liveColumns) ?
+        columnButton.disabled = !columnsRequested() && !canPlace;
+        columnButton.title = !canPlace ?
           'برای نمایش کنار هم، پنجره را بزرگ‌تر کنید و چیدمان کلاس را بررسی کنید' : 'نمایش فهرست حاضران در سمت چپ چت';
       }
       const heights = new Map();

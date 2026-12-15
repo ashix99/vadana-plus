@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Vadana Class Plus | وادانا پلاس",
-  "version": "2.2.19",
+  "version": "2.2.20",
+  "background": { "service_worker": "update-worker.js" },
   "description": "پخش سریع صوت، حالت کم‌حافظه WebCodecs/Opus، نوار فشردهٔ محتوا، دانلود فایل‌ها، تم دلخواه و چت خوانا در ضبط وادانا",
   "minimum_chrome_version": "111",
   "permissions": [
@@ -50,7 +51,8 @@
         "https://*.ec.iau.ir/common/meetinghtml/*"
       ],
       "js": [
-        "state-bridge.js"
+        "state-bridge.js",
+        "update-ui.js"
       ],
       "run_at": "document_start",
       "all_frames": true,
