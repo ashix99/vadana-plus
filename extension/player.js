@@ -11,9 +11,11 @@
   let settings = { rate: 1, dark: true, chat: true, hideVideo: true };
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    for (const k of ['dark', 'chat', 'hideVideo']) if (typeof saved?.[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['dark', 'chat', 'hideVideo','liveColumns']) if (typeof saved?.[k] === 'boolean') settings[k] = saved[k];
     if (rates.valid(saved?.rate)) settings.rate = saved.rate;
     if (Number.isFinite(saved?.sideRatio) && saved.sideRatio > 0 && saved.sideRatio < 1) settings.sideRatio = saved.sideRatio;
+    if (Number.isFinite(saved?.attendeesRatio) && saved.attendeesRatio > 0 && saved.attendeesRatio < 1) settings.attendeesRatio = saved.attendeesRatio;
+    for (const k of ['columnsRatio','membersRatio']) if (Number.isFinite(saved?.[k]) && saved[k]>0 && saved[k]<1) settings[k]=saved[k];
     if (saved?.palettes && typeof saved.palettes === 'object') settings.palettes = saved.palettes;
   } catch { /* Storage can be disabled. */ }
   let requireModule, controller, controllerView, volume, audio, toolbar;
@@ -171,12 +173,15 @@
     if (s.mediaWaiting) return 'در انتظار رسانه در زمان انتخاب‌شده…';
     return s.rate !== 1 ? (audioMode==='streaming'?'پخش تکه‌ای؛ حافظه کمتر':audioMode==='opus'?'پخش کم‌حافظه؛ آماده‌سازی سریع':'پخش از فایل کامل؛ حفظ زیر و بمی') : 'پخش عادی';
   }
+  const expandedChat = () => settings.chat && !(liveMode && settings.liveColumns);
   function updateControls(message) {
     if (!toolbar) return;
     const speedInput=toolbar.querySelector('[data-speed]'),chosen=audioEngine?.status.wantedRate||activeRate;
     if(!speedInput){
-      for(const [action,value]of [['dark',settings.dark],['chat',settings.chat],['video',settings.hideVideo]])toolbar.querySelector('[data-action='+action+']')?.setAttribute('aria-pressed',String(value));
-      const status=toolbar.querySelector('[role=status]');if(status)status.textContent=message||'ظاهر کلاس آنلاین؛ بدون تغییر صدا';return;
+      for(const [action,value]of [['dark',settings.dark],['chat',expandedChat()],['columns',!!settings.liveColumns],['video',settings.hideVideo]])toolbar.querySelector('[data-action='+action+']')?.setAttribute('aria-pressed',String(value));
+      const status=toolbar.querySelector('[role=status]'), text=message||'ظاهر کلاس آنلاین؛ بدون تغییر صدا';
+      if(status && status.textContent!==text)status.textContent=text;
+      return;
     }
     if(document.activeElement!==speedInput&&speedInput.getAttribute('aria-invalid')!=='true')speedInput.value=String(chosen);
     speedInput.disabled=!audioEngine;speedInput.setAttribute('aria-valuenow',String(chosen));
@@ -202,7 +207,7 @@
     const root = document.documentElement;
     root.classList.toggle('vp-live', liveMode);
     root.classList.toggle('vp-dark', settings.dark);
-    root.classList.toggle('vp-chat-expanded', settings.chat);
+    root.classList.toggle('vp-chat-expanded', expandedChat());
     root.classList.toggle('vp-hide-video', settings.hideVideo);
     for (const pod of document.querySelectorAll('[id^=connectPod]')) {
       const label = pod.querySelector('h2')?.getAttribute('aria-label')?.toLowerCase();
@@ -324,8 +329,11 @@
       const start = controller.playbackEditedStartTime, end = controller.playbackEditedEndTime;
       ratio = (controller.currentEditedTime() - start) / (end - start);
     } catch { ratio = controller.currentTime / input.end; }
-    if (cuts?.active) ratio = cuts.ratio();
-    if (Number.isFinite(ratio)) mapCursor.style.left = `${Math.max(0, Math.min(1, ratio)) * 100}%`;
+    if (cuts?.active || cuts?.pendingTime!==undefined) ratio = cuts.ratio();
+    paintCursor(ratio);
+  }
+  function paintCursor(ratio){
+    if (mapCursor && Number.isFinite(ratio)) mapCursor.style.left = `${Math.max(0, Math.min(1, ratio)) * 100}%`;
   }
   function bindSpeedPresets(input,choose){
     const entry=toolbar.querySelector('.vp-speed-entry');
@@ -393,6 +401,7 @@
       <button type="button" data-action="skip-empty" aria-pressed="false" disabled>حذف بخش های خالی</button>`}
       <button type="button" data-action="dark" title="روشن یا خاموش کردن تم تاریک">☾ تاریک</button>
       <button type="button" data-action="chat" title="باز و بسته کردن چت تمام‌ارتفاع">↕ چت</button>
+      ${liveMode?'<button type="button" data-action="columns" aria-pressed="false">حاضران کنار چت</button>':''}
       ${liveMode?'':`<button type="button" data-action="start" title="اولین پیام چت">↑ اول</button>
       <button type="button" data-action="end" title="آخرین پیام چت">↓ آخر</button>`}
       <button type="button" data-action="video" title="پنهان کردن پنل دوربین VIDEO؛ محتوای SHARE باقی می‌ماند">بدون VIDEO</button>
@@ -426,12 +435,21 @@
     toolbar.querySelector('[data-speed-reset]')?.addEventListener('click',()=>chooseSpeed(1));
     toolbar.addEventListener('click', e => {
       const action = e.target.closest('button')?.dataset.action;
+      if (liveMode && action === 'columns') {
+        settings.liveColumns = !settings.liveColumns;
+        save(); applyLayout(); return;
+      }
+      if (liveMode && action === 'chat' && settings.liveColumns) {
+        settings.liveColumns = false;
+        settings.chat = true;
+        save(); applyLayout(); return;
+      }
       if (action === 'start' || action === 'end') return recordingChat?recordingChat.scrollEdge(action==='end'):jumpChat(action === 'end');
       const field = { dark: 'dark', chat: 'chat', video: 'hideVideo' }[action];
       if (field) { settings[field] = !settings[field]; save(); applyLayout(); }
     });
     document.body.append(toolbar);
-    appearance ||= window.VadanaAppearance?.create(settings, save);
+    appearance ||= window.VadanaAppearance?.create(settings, save, applyLayout, expandedChat);
     appearance?.mount(toolbar);
     document.documentElement.classList.add('vp-active');
     applyLayout();
@@ -444,7 +462,7 @@
       liveMode = initialLive || !!document.querySelector('#actionBar, #chatTypingArea, #meetingAreaCanvas');
       if(liveMode){
         mount(); applyLayout();
-        if(!chatSearch&&window.VadanaChatSearch)chatSearch=window.VadanaChatSearch.create(()=>settings.chat);
+        if(!chatSearch&&window.VadanaChatSearch)chatSearch=window.VadanaChatSearch.create(()=>settings.chat || settings.liveColumns);
         chatSearch?.sync();
       }
       return;
@@ -453,10 +471,10 @@
     recordingUI ||= window.VadanaRecordingUI?.create({visualWaiting:()=>audioEngine?.status.visualWaiting===true});
     mount();
     if (!cuts && window.VadanaContentCuts) cuts = window.VadanaContentCuts.create({controller, getSegments: () => rawMapSegments,
-      button: toolbar.querySelector('[data-action=skip-empty]'), changed: () => { mapSignature = undefined; updateMap(); }});
+      paintCursor, getJumpSeconds:()=>seekControls?.seconds, getPlayback:()=>audioEngine?.status, button: toolbar.querySelector('[data-action=skip-empty]'), changed: () => { mapSignature = undefined; updateMap(); }});
     if (mapBar) cuts?.bind(mapBar);
     if(!seekControls&&cuts&&window.VadanaSeekControls)seekControls=window.VadanaSeekControls.create({
-      controller,getTime:()=>audioEngine?.status.time??controller.currentTime,seek:time=>cuts.seekOriginal(time),
+      seekBy:cuts.seekBy,
       shortcutActions:{
         playPause(){
           const start=document.querySelector('#play-recording-shim-button');

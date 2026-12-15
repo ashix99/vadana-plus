@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Vadana Class Plus | وادانا پلاس",
-  "version": "2.2.11",
+  "version": "2.2.19",
   "description": "پخش سریع صوت، حالت کم‌حافظه WebCodecs/Opus، نوار فشردهٔ محتوا، دانلود فایل‌ها، تم دلخواه و چت خوانا در ضبط وادانا",
   "minimum_chrome_version": "111",
   "permissions": [

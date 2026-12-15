@@ -76,6 +76,7 @@
     }
     function notify() { onPlaybackState?.(wantsPlay()); onChange?.(); }
     const clock=timing.create({controller:c,time:currentTime,update:t=>original.update.call(c,t),pauseNative:()=>original.pause.call(c,true),change:notify,fail,screenVideo,getRate:()=>wantedRate,
+      audioSource:()=>connected&&['ready','playing','paused','buffering'].includes(state)?'local':state==='native'?'native':'switching',
       suspend(){stopRenderer();if(state==='playing')state='buffering';},
       resume(){if(connected&&intendedPlaying&&['ready','buffering'].includes(state))resumeRenderer();}});
     const recovery=window.VadanaAudioRecovery?.create({controller:c,active:()=>connected,time:currentTime,isPlaying:()=>intendedPlaying,update:t=>original.update.call(c,t),

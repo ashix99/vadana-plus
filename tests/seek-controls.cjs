@@ -10,16 +10,21 @@ const back=new El(),forward=new El(),storage=new Map();back.setAttribute('aria-l
 const document={querySelector:k=>k==='#backward15'?back:k==='#forward15'?forward:null,createElement:()=>new El(),body:{append(el){panel=el;el.isConnected=true;}}};
 let run;
 const actions=[],notices=[];
-const ctx={window:{
+const ctx={clearTimeout,document,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},setInterval(){},clearInterval(){},window:{
   VadanaControls:{close(){},notify:m=>notices.push(m)},
   VadanaShortcuts:{create(options){run=options.run;return {destroy(){}};}}
-},document,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}};
+}};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension/playback-timing.js'),'utf8'),ctx);
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension/seek-controls.js'),'utf8'),ctx);const api=ctx.window.VadanaSeekControls;
 for(const [v,want]of [['۵',5],['١٥',15],['0',null],['-1',null],['1.5',null],['3601',null],['foo',null],['3600',3600]])assert.equal(api.parse(v),want);
 const c={currentTime:20,getRecordingStopTime:()=>60,getRecordingStartTime:()=>2},targets=[];
 const shortcutActions={speedUp:s=>actions.push(s),volumeDown:s=>actions.push(s)};
-const controls=api.create({controller:c,seek:t=>targets.push(t),shortcutActions});assert.equal(controls.seconds,15);
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension/content-cuts.js'),'utf8'),ctx);
+c.forwardByTime=t=>targets.push(t);c.backwardByTime=t=>targets.push(t+2);c.pause=()=>{};
+const cuts=ctx.window.VadanaContentCuts.create({controller:c,button:new El(),getSegments:()=>[
+  {start:2,end:20,audio:true,video:true},{start:20,end:40},{start:40,end:60,audio:true,video:true}
+]});
+const controls=api.create({seekBy:cuts.seekBy,shortcutActions});assert.equal(controls.seconds,15);
 const speed=panel.querySelector('[data-step="speed"]'),volume=panel.querySelector('[data-step="volume"]');
 run('speedUp');run('volumeDown');assert.deepEqual(actions.splice(0),[.2,5]);
 let e=forward.fire('click');assert.ok(e.prevented&&e.stopped);assert.equal(targets.pop(),35);
@@ -35,9 +40,21 @@ c.currentTime=59;forward.fire('click');assert.equal(targets.pop(),60);c.currentT
 assert.match(notices.pop(),/1 ثانیه عقب/);
 panel.querySelector('input').value='0';panel.querySelector('[data-save]').fire('click');assert.equal(controls.seconds,5);assert.equal(panel.querySelector('input').getAttribute('aria-invalid'),'true');
 controls.destroy();assert.equal(back.getAttribute('aria-label'),'native back');assert.equal(forward.getAttribute('aria-label'),'native forward');assert.equal(back.events.click.length,0);
-const again=api.create({controller:c,seek:()=>({target:23}),shortcutActions});assert.equal(again.seconds,5);
+const again=api.create({seekBy:cuts.seekBy,shortcutActions});assert.equal(again.seconds,5);
 run('speedUp');run('volumeDown');assert.deepEqual(actions.splice(0),[.3,12]);
-run('forward');assert.match(notices.pop(),/20 ثانیه جلو/,'report the actual jump after filtering');
+for(const mode of ['audio','picture','content']){
+  cuts.apply(mode);
+  c.currentTime=40;run('back');assert.equal(targets.pop(),15);
+  assert.match(notices.pop(),/5 ثانیه عقب/);
+  c.currentTime=15;forward.fire('click');assert.equal(targets.pop(),40);
+  assert.match(notices.pop(),/5 ثانیه جلو/);
+  c.currentTime=18;run('forward');assert.equal(targets.pop(),43);
+  c.currentTime=43;back.fire('click');assert.equal(targets.pop(),18);
+  c.currentTime=2;run('back');assert.match(notices.pop(),/ابتدای کلاس/);
+  c.currentTime=60;run('forward');assert.match(notices.pop(),/پایان کلاس/);
+}
+cuts.apply(null);c.currentTime=40;run('back');assert.equal(targets.pop(),35);
+cuts.destroy();
 panel.querySelector('[data-reset-steps]').fire('click');assert.equal(again.seconds,15);
 run('speedUp');run('volumeDown');assert.deepEqual(actions.splice(0),[.2,5]);again.destroy();
 console.log('PASS custom jump seconds, Persian digits, validation, exact/clamped original-time seek, native event interception, persistence and cleanup');

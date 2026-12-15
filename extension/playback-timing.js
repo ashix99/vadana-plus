@@ -108,7 +108,82 @@
     }
     return {flush,pending};
   }
-  function create({controller:c,update,time,pauseNative,suspend,resume,change,fail,screenVideo,getRate=()=>1}){
+  // The Adobe worker may still report starvation for its muted VoIP track.
+  // Filter at the stream token, before Adobe combines audio and visual waits.
+  function audioWaits(c,source,repair){
+    const handler=c.smartPauseHandler;
+    const start=handler?.smartPause,stop=handler?.smartResume;
+    if(typeof start!=='function'||typeof stop!=='function')return;
+    let pending,series;
+    function audioOnly(id){
+      if(typeof id!=='string'||!id)return false;
+      try{
+        return Object.values(c.streamMgr?.streamHandlers||{}).some(s=>
+          s?.streamType==='cameraVoip'&&s.mediaType==='audio'&&!s.isVideoInUse&&
+          s.myStreamInfo?.netStream?.internalId?.()===id);
+      }catch{return false;}
+    }
+    function pause(id){
+      if(audioOnly(id)){
+        if(source()==='local')return;
+        if(!pending)pending={id,since:performance.now(),native:source()==='native'&&c.playState==='play'};
+      }
+      return Reflect.apply(start,this,arguments);
+    }
+    function resume(id){
+      const entry=pending?.id===id?pending:null;
+      if(entry)pending=undefined;
+      const result=Reflect.apply(stop,this,arguments);
+      if(entry?.native&&source()==='native'&&c.playState==='play'&&!handler.isSmartPaused&&audioOnly(id)){
+        const now=performance.now(),at=c.currentTime;
+        if(!series||series.id!==id||now-series.since>25000||at<series.at||at-series.at>8)
+          series={id,since:entry.since,at,count:0,waiting:0};
+        series.count++;
+        series.waiting+=now-entry.since;
+      }
+      return result;
+    }
+    handler.smartPause=pause;
+    handler.smartResume=resume;
+    function clear(){pending=series=undefined;}
+    return {
+      clear,
+      tick(){
+        if(source()==='local'){
+          series=undefined;
+          // Complete a token accepted before the independent renderer took over.
+          if(pending&&audioOnly(pending.id))handler.smartResume(pending.id);
+          return;
+        }
+        if(!series||pending||source()!=='native'||series.count<2||series.waiting<3500)return;
+        const now=performance.now(),at=c.currentTime;
+        const burst=series;series=undefined;
+        // A same-position backward seek rebuilds stale native streams. Do it
+        // only after resume, once per minute at most, never across a user seek.
+        if(now-repair.last<60000||now-burst.since>25000||!Number.isFinite(at)||at<burst.at||at-burst.at>8||
+           c.playState!=='play'||handler.isSmartPaused||c.isSeeking||c.isSeekingWait||!audioOnly(burst.id)||
+           !window.VadanaContentCuts?.toNativeBackwardTime||typeof c.backwardByTime!=='function')return;
+        const position=window.VadanaContentCuts.toNativeBackwardTime(c,at);
+        if(!Number.isFinite(position)||position<0)return;
+        repair.last=now;
+        c.backwardByTime(position);
+      },
+      destroy(){
+        if(handler.smartPause===pause)handler.smartPause=start;
+        if(handler.smartResume===resume)handler.smartResume=stop;
+      }
+    };
+  }
+  function create({controller:c,update,time,pauseNative,suspend,resume,change,fail,screenVideo,getRate=()=>1,audioSource}){
+    const repair={last:-Infinity};
+    let audioGuard,watched;
+    function bindAudioWaits(){
+      if(!audioSource||watched===c.smartPauseHandler)return;
+      audioGuard?.destroy();
+      watched=c.smartPauseHandler;
+      audioGuard=audioWaits(c,audioSource,repair);
+    }
+    bindAudioWaits();
     const waits=new Set(),originals=new Map(),movies=sharedMovies();
     let target,bufferPosition,picturePosition,timer,revision=0,insideSeek=false,visualWaiting=false;
     const position=()=>insideSeek?undefined:target??bufferPosition??picturePosition;
@@ -120,6 +195,9 @@
       change();
     }
     function syncPicture(hold,playing=c.playState==='play'){
+      if(insideSeek||target!==undefined)return;
+      bindAudioWaits();
+      if((!waits.size&&picturePosition===undefined)||(hold&&waits.has('smart')))audioGuard?.tick();
       if(insideSeek||target!==undefined)return;
       const at=picturePosition??bufferPosition??time();
       const rate=getRate();
@@ -152,11 +230,13 @@
       };
     }
     function seek(fn,args,prepare){
+      audioGuard?.clear();
       clearTimeout(timer);
       movies.reset();
       const current=++revision;
       const started=performance.now();
       const previous=position();
+      const requested=window.VadanaContentCuts?.requestedTime?.(c);
       picturePosition=undefined;
       const paused=c.playState!=='play';
       insideSeek=true;
@@ -166,7 +246,7 @@
       finally{insideSeek=false;}
       // Backward seeks clear the site's old smart-buffer tokens.
       if(c.smartPauseHandler?.isSmartPaused===false)waits.delete('smart');
-      target=Number.isFinite(c.currentTime)?c.currentTime:previous;
+      target=requested??(Number.isFinite(c.currentTime)?c.currentTime:previous);
       bufferPosition=waits.size?target:undefined;
       visualWaiting=false;
       // The legacy backward routine restarts streams even from a paused UI.
@@ -226,11 +306,12 @@
       get seeking(){return target!==undefined;},
       get visualWaiting(){return visualWaiting||picturePosition!==undefined;},syncPicture,
       setPlaying(playing){
+        if(!playing)audioGuard?.clear();
         const state=playing?'play':'pause';
         if(waits.has('smart'))c.playStateBeforeSmartPause=state;
         if(waits.has('convert'))c.playStateBeforeConvertPause=state;
       },
-      destroy(){revision++;clearTimeout(timer);movies.destroy(c.playState==='play');for(const [method,original]of originals)c[method]=original;}
+      destroy(){revision++;audioGuard?.destroy();clearTimeout(timer);movies.destroy(c.playState==='play');for(const [method,original]of originals)c[method]=original;}
     };
   }
   window.VadanaPlaybackTiming={rates,numberText,create};

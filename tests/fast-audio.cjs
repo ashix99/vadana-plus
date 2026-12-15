@@ -46,6 +46,16 @@ async function harness({duration=40,tracks=1,failTrack=-1,stallFetch=false,failF
     reconnectPause(){this.playStateBeforeReconnect=this.playState;},reconnectResume(){this.playState=this.playStateBeforeReconnect;}
 
   };
+  const nativeWaits=new Set();
+  c.streamMgr={streamHandlers:{
+    cameraVoip_2:{streamType:'cameraVoip',mediaType:'audio',myStreamInfo:{netStream:{internalId:()=>'nsID_8'}}},
+    screenshare_8:{streamType:'screenshare',myStreamInfo:{netStream:{internalId:()=>'nsID_9'}}}
+  }};
+  c.smartPauseHandler={
+    get isSmartPaused(){return nativeWaits.size>0;},
+    smartPause(id){if(!nativeWaits.size)c.smartPause();nativeWaits.add(id);},
+    smartResume(id){if(nativeWaits.delete(id)&&!nativeWaits.size)c.smartResume();}
+  };
   const originals={update:c.updateTimeDisplay,pause:c.pause,forward:c.forwardByTime,initializeAudio:player.initializeAudioPlayer};
   class Decoder {
     static EVENTS={AUDIO_DECODER_READY:'audioDecoderReady',DECODED_AUDIO:'decodedAudio'};
@@ -305,6 +315,36 @@ async function harness({duration=40,tracks=1,failTrack=-1,stallFetch=false,failF
       smart.c.pause(true);await smart.render(.1);const paused=smart.engine.status.time;await smart.render(.2);assert.equal(smart.engine.status.time,paused,'user pause still stops audio after in-flight telemetry');
       console.log('PASS '+mode+' native smart buffering isolation during preparation and playback');
     }finally{smart.engine.destroy();}
+  }
+  for(const engineMode of ['memory','streaming','opus']){
+    const h=await harness({duration:15,engineMode}),handler=h.c.smartPauseHandler;
+    try{
+      handler.smartPause('nsID_8');
+      assert.ok(handler.isSmartPaused,'native audio still needs its own buffer');
+      await h.engine.setRate(2.4);
+      await new Promise(resolve=>setTimeout(resolve,130));
+      assert.ok(!handler.isSmartPaused,'old native audio wait released on handoff');
+      for(const rate of [2.4,1,5]){
+        await h.engine.setRate(rate);
+        const t=h.engine.status.time;
+        handler.smartPause('nsID_8');
+        assert.equal(handler.isSmartPaused,false);
+        await h.render(.18);
+        assert.ok(h.engine.status.time>t,'independent playback progresses during a muted audio wait');
+        handler.smartPause('nsID_9');handler.smartResume('nsID_8');
+        assert.ok(handler.isSmartPaused,'screen must still be held');
+        const paused=h.engine.status.time;
+        await h.render(.1);assert.equal(h.engine.status.time,paused);
+        handler.smartResume('nsID_9');await h.render(.1);
+        assert.ok(h.engine.status.time>paused,'screen ready resumes playback');
+      }
+      h.c.streamMgr.streamHandlers.cameraVoip_2.isVideoInUse=true;
+      handler.smartPause('nsID_8');assert.ok(handler.isSmartPaused);
+      handler.smartResume('nsID_8');
+      handler.smartPause('unknown');assert.ok(handler.isSmartPaused);
+      handler.smartResume('unknown');
+      console.log('PASS '+engineMode+' selective smart pause at 1x, 2.4x, 5x, retaining real video waits');
+    }finally{h.engine.destroy();}
   }
   const multi=await harness({duration:125,tracks:5});try{
     await multi.engine.setRate(2);assert.equal(multi.engine.status.state,'playing');assert.equal(multi.counts.requests,5);assert.equal(multi.counts.created,5);

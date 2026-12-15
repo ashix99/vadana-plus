@@ -1,4 +1,4 @@
-/* One original-time seek path for native jump buttons and content filters. */
+/* Buttons and shortcuts share the active timeline and configured step. */
 (() => {
   'use strict';
   const key='vadana-plus-seek-seconds-v1',stepsKey='vadana-plus-shortcut-steps-v1';
@@ -8,7 +8,7 @@
     const text=window.VadanaPlaybackTiming.numberText(value),n=Number(text);
     return /^\d+$/.test(text)&&n>=1&&n<=(kind==='volume'?200:3600)?n:null;
   }
-  function create({controller:c,seek,getTime=()=>c.currentTime,shortcutActions}){
+  function create({seekBy,shortcutActions}){
     const controls=window.VadanaControls;
     let steps={...defaults},back,forward,button,panel,result,originals=new Map();
     try{
@@ -27,11 +27,11 @@
       }
     }
     function jumpBy(direction){
-      const time=getTime(),target=Math.max(c.getRecordingStartTime?.()||0,Math.min(c.getRecordingStopTime(),time+steps.seconds*direction));
-      const destination=target!==time?seek(target)?.target??target:time;
-      const change=Math.round((destination-time)*10)/10;
+      const delta=seekBy(steps.seconds*direction);
+      if(!Number.isFinite(delta))return;
+      const change=Math.round(delta*10)/10;
       controls.notify(change?Math.abs(change)+' ثانیه '+(change>0?'جلو':'عقب'):
-        (target===time?(direction>0?'پایان کلاس':'ابتدای کلاس'):'پرش در این بازه ممکن نیست'));
+        (direction>0?'پایان کلاس':'ابتدای کلاس'));
     }
     function jump(e){
       if(e.type==='keydown'&&!['Enter',' '].includes(e.key))return;

@@ -35,11 +35,11 @@
     const n=Math.max(0,Math.floor(t));
     return [n/3600|0,(n%3600)/60|0,n%60].map(n=>String(n).padStart(2,'0')).join(':');
   }
-  function fullTime(c,time){
+  function fullTime(c,time,useCurrent=true){
     const start=c.playbackEditedStartTime??0;
     const origin=c.getRecordingStartTime?.()||0;
     const end=c.playbackEditedEndTime??(c.getRecordingStopTime()-origin);
-    const elapsed=time===undefined?0:time===c.currentTime&&typeof c.currentEditedTime==='function'?c.currentEditedTime():toNativeBackwardTime(c,time);
+    const elapsed=time===undefined?0:useCurrent&&time===c.currentTime&&typeof c.currentEditedTime==='function'?c.currentEditedTime():toNativeBackwardTime(c,time);
     return {elapsed:Math.max(0,elapsed-start),duration:end-start};
   }
   function preview(c,plan,mode,ratio){
@@ -64,42 +64,112 @@
     const start=Number(controller.getRecordingStartTime?.()??controller.recordingStartTime)||0;
     return Math.max(0,(edits?.virtualCurrentTime?.(time)??time)-start);
   }
-  function create({controller:c,getSegments,button,changed}) {
+  // The backward API receives edited seconds, but the media clock needs the
+  // requested original time even if the native player still reports the old one.
+  const dispatched=new WeakMap();
+  function create({controller:c,getSegments,button,changed,getPlayback,paintCursor,getJumpSeconds}) {
     const storageKey='vadana-plus-cut-mode-v1';
     let mode=null,bar,panel,timeLabel,nativeTime,drag=false,dead=false,error='',plan={ready:false,segments:[],duration:0};
     try { const saved=localStorage.getItem(storageKey); if(['content','audio','picture'].includes(saved)) mode=saved; } catch {}
     const attrs=['role','aria-label','aria-valuemin','aria-valuemax','aria-valuenow','tabindex'];let nativeAttrs;
     function restoreAttrs(){if(bar&&nativeAttrs)for(const a of attrs){if(nativeAttrs[a]===null)bar.removeAttribute(a);else bar.setAttribute(a,nativeAttrs[a]);}}
-    let compactValue,fullValue;
+    let compactValue,fullValue,pending,frame,task;
+    function clearSeek(){
+      if(frame!==undefined)cancelAnimationFrame(frame);
+      if(task!==undefined)clearTimeout(task);
+      frame=task=pending=undefined;
+    }
+    function settleSeek(){
+      if(!pending||pending.queued)return;
+      const audio=getPlayback?.();
+      if(audio?.state!=='error'&&(c.isSeeking||c.isSeekingWait||c.smartPauseHandler?.isSmartPaused||
+        audio?.mediaWaiting||audio?.visualWaiting||['preparing','seeking','reconnecting','buffering'].includes(audio?.state)))return;
+      clearSeek();
+    }
+    function ratio(){
+      const at=pending?.target??c.currentTime;
+      if(mode)return virtual(plan,at)/plan.duration;
+      const full=fullTime(c,at,!pending);
+      return full.elapsed/full.duration;
+    }
     function renderTimes(){
       if(!nativeTime)return;
-      nativeTime.classList.toggle('vp-native-time-hidden',!!mode);
-      timeLabel.hidden=!mode;
-      if(!mode)return;
-      const compact=format(virtual(plan,c.currentTime))+' / '+format(plan.duration);
-      const full=fullTime(c,c.currentTime);
+      const show=!!mode||!!pending;
+      nativeTime.classList.toggle('vp-native-time-hidden',show);
+      timeLabel.hidden=!show;
+      if(!show)return;
+      const at=pending?.target??c.currentTime;
+      const full=fullTime(c,at,!pending);
       const text=format(full.elapsed)+' / '+format(full.duration);
+      const compact=mode?format(virtual(plan,at))+' / '+format(plan.duration):text;
+      fullValue.parentElement.hidden=!mode;
+      compactValue.parentElement.setAttribute('aria-label',mode?'زمان پخش فشرده':'زمان پخش');
+      if(mode)bar.setAttribute('aria-valuenow',String(Math.round(virtual(plan,at))));
       if(compactValue.textContent!==compact)compactValue.textContent=compact;
       if(fullValue.textContent!==text)fullValue.textContent=text;
     }
     function refresh(){plan=build(getSegments(),mode,c.editMgr?.getEditList?.()||[]);return plan;}
+    // Relative jumps belong to the visible timeline. Chat timestamps and
+    // automatic gap skips already refer to the original recording.
+    function seekBy(seconds){
+      if(!Number.isFinite(seconds)||!seconds)return 0;
+      const at=pending?.target??getPlayback?.()?.time??c.currentTime;
+      refresh();
+      if(mode&&(!plan.ready||!plan.duration))return;
+      const from=mode?virtual(plan,at):at;
+      const start=mode?0:c.getRecordingStartTime?.()||0;
+      const end=mode?plan.duration:c.getRecordingStopTime();
+      const to=Math.max(start,Math.min(end,from+seconds));
+      if(to===from)return 0;
+      const target=mode?original(plan,to):to;
+      dispatchSeek(destination(plan,mode,target));
+      return to-from;
+    }
     function seek(time){
       if(!Number.isFinite(time))return;
-      refresh();const result=destination(plan,mode,time);if(result.ended)c.pause(true);
-      if(result.target<c.currentTime)c.backwardByTime(toNativeBackwardTime(c,result.target));else c.forwardByTime(result.target,true);
+      refresh();
+      return dispatchSeek(destination(plan,mode,time));
+    }
+    function dispatchSeek(result){
+      if(result.ended)c.pause(true);
+      clearSeek();
+      const request=pending={target:result.target,queued:true};
+      const dispatch=()=>{
+        if(dead||pending!==request||!request.queued)return;
+        request.queued=false;
+        if(frame!==undefined)cancelAnimationFrame(frame);
+        clearTimeout(task);frame=task=undefined;
+        dispatched.set(c,result.target);
+        try{
+          if(result.target<c.currentTime)c.backwardByTime(toNativeBackwardTime(c,result.target));
+          else c.forwardByTime(result.target,true);
+        }catch(e){
+          clearSeek();renderTimes();paintCursor?.(ratio());throw e;
+        }finally{dispatched.delete(c);}
+      };
+      // Paint both clocks and the marker before Adobe starts its blocking seek.
+      // Coalesce jumps in a single frame and also work in throttled tabs.
+      if(nativeTime&&typeof requestAnimationFrame==='function'){
+        renderTimes();paintCursor?.(ratio());
+        task=setTimeout(dispatch,80);
+        frame=requestAnimationFrame(()=>{
+          if(pending!==request||!request.queued)return;
+          frame=undefined;clearTimeout(task);task=setTimeout(dispatch,0);
+        });
+      }else {dispatch();settleSeek();}
       return result;
     }
     function normalize(force=false){
-      if(!mode||!plan.segments.length||c.isSeeking||c.isSeekingWait||(!force&&c.playState!=='play'))return;
+      if(pending||!mode||!plan.segments.length||c.isSeeking||c.isSeekingWait||(!force&&c.playState!=='play'))return;
       const t=c.currentTime;if(plan.segments.some(s=>t>=s.start&&t<s.end-.001))return;
       const next=plan.segments.find(s=>s.start>t);
       if(next)seek(next.start);else {c.pause(true);if(t<plan.segments.at(-1).end-.01)seek(plan.segments.at(-1).end);}
     }
     function update(){
-      if(dead)return;refresh();
+      if(dead)return;settleSeek();refresh();
       if(mode&&!plan.ready){mode=null;error='دادهٔ محتوای ضبط هنوز کامل نیست؛ نوار اصلی فعال شد';changed?.();}
       button.setAttribute('aria-pressed',String(!!mode));button.title=mode?'نوار فشرده: '+labels[mode]:'حذف بازه‌ها از نمایش نوار؛ فایل اصلی تغییر نمی‌کند';
-      if(bar){bar.classList.toggle('vp-cut-active',!!mode);if(mode){bar.setAttribute('aria-label','نوار فشردهٔ '+labels[mode]);bar.setAttribute('role','slider');bar.tabIndex=0;bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax',String(Math.round(plan.duration)));bar.setAttribute('aria-valuenow',String(Math.round(virtual(plan,c.currentTime))));}else restoreAttrs();}
+      if(bar){bar.classList.toggle('vp-cut-active',!!mode);if(mode){bar.setAttribute('aria-label','نوار فشردهٔ '+labels[mode]);bar.setAttribute('role','slider');bar.tabIndex=0;bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax',String(Math.round(plan.duration)));}else restoreAttrs();}
       renderTimes();
       if(panel&&!panel.hidden){const result=panel.querySelector('[role=status]');const text=error||(!plan.ready?'در انتظار کامل‌شدن اطلاعات صدا و تصویر…':mode?'نوار فشرده فعال است؛ مدت '+format(plan.duration):'فایل اصلی تغییر نمی‌کند.');if(result.textContent!==text)result.textContent=text;panel.querySelector('[data-apply]').disabled=!plan.ready;}
       normalize();
@@ -117,9 +187,11 @@
       if(!mode&&(event.type==='keydown'||!plan.ready||Math.abs(plan.duration-fullTime(c).duration)>=.01))return;
       if(['mousedown','mouseup','click','touchstart','touchmove','touchend'].includes(event.type)){event.preventDefault();event.stopImmediatePropagation();return;}
       if(event.type==='keydown'){
-        const t=virtual(plan,c.currentTime);let to;
-        if(event.key==='ArrowRight')to=t+5;if(event.key==='ArrowLeft')to=t-5;if(event.key==='Home')to=0;if(event.key==='End')to=plan.duration;
-        if(to!==undefined){event.preventDefault();event.stopImmediatePropagation();seek(original(plan,to));}return;
+        if(!['ArrowRight','ArrowLeft','Home','End'].includes(event.key))return;
+        event.preventDefault();event.stopImmediatePropagation();
+        if(event.key==='Home'||event.key==='End')seek(original(plan,event.key==='Home'?0:plan.duration));
+        else seekBy((event.key==='ArrowRight'?1:-1)*(getJumpSeconds?.()??15));
+        return;
       }
       if(event.type==='pointerdown'){if(event.button!==0)return;drag=true;bar.setPointerCapture?.(event.pointerId);}
       if(event.type==='pointercancel'){drag=false;return;}
@@ -140,8 +212,7 @@
       nativeTime=document.querySelector('#playBar [class*=timeText--]');
       if(nativeTime){
         timeLabel=document.createElement('span');timeLabel.className='vp-cut-time';timeLabel.dir='rtl';timeLabel.hidden=true;
-        timeLabel.tabIndex=0;
-        timeLabel.innerHTML='<span><span>فشرده</span><bdi dir="ltr"></bdi></span><span class="vp-clock-full"><span>کل کلاس</span><bdi dir="ltr"></bdi></span>';
+        timeLabel.innerHTML='<span role="group" aria-label="زمان پخش فشرده"><bdi dir="ltr"></bdi></span><span class="vp-clock-full"><span>از کل کلاس</span><bdi dir="ltr"></bdi></span>';
         [compactValue,fullValue]=timeLabel.querySelectorAll('bdi');
         nativeTime.after(timeLabel);
       }
@@ -155,12 +226,12 @@
     panel.querySelector('[data-restore]').addEventListener('click',()=>apply(null));
     panel.querySelector('[data-close]').addEventListener('click',close);
     const timer=setInterval(update,150);
-    return {bind,update,apply,seekOriginal:seek,preview:ratio=>preview(c,plan,mode,ratio),get active(){return !!mode;},get status(){return {mode,duration:plan.duration,ready:plan.ready,error};},
+    return {bind,update,apply,seekBy,seekOriginal:seek,preview:ratio=>preview(c,plan,mode,ratio),get active(){return !!mode;},get status(){return {mode,duration:plan.duration,ready:plan.ready,error};},
       exportPlan:value=>exportPlan(getSegments(),value,c.editMgr?.getEditList?.()||[]),
       project(){return plan.segments.map(s=>({left:s.offset/plan.duration,right:(s.offset+s.end-s.start)/plan.duration,kind:s.kind}));},
-      ratio(){return virtual(plan,c.currentTime)/plan.duration;},
-      destroy(){dead=true;clearInterval(timer);button.removeEventListener('click',clickButton);close();panel.remove();nativeTime?.classList.remove('vp-native-time-hidden');timeLabel?.remove();if(bar){for(const e of events)bar.removeEventListener(e,intercept,true);bar.classList.remove('vp-cut-active');restoreAttrs();}}
+      ratio,get pendingTime(){return pending?.target;},
+      destroy(){dead=true;clearSeek();clearInterval(timer);button.removeEventListener('click',clickButton);close();panel.remove();nativeTime?.classList.remove('vp-native-time-hidden');timeLabel?.remove();if(bar){for(const e of events)bar.removeEventListener(e,intercept,true);bar.classList.remove('vp-cut-active');restoreAttrs();}}
     };
   }
-  window.VadanaContentCuts={build,virtual,original,destination,toNativeBackwardTime,preview,create,exportPlan,format,labels};
+  window.VadanaContentCuts={requestedTime:c=>dispatched.get(c),build,virtual,original,destination,toNativeBackwardTime,preview,create,exportPlan,format,labels};
 })();

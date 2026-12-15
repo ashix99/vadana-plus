@@ -125,3 +125,44 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension/playback-ti
   }finally{movies.destroy();}
   assert.equal(video.playbackRate,1);
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+// Match the observed 4.1s and 5s native VoIP stalls with only 2s of progress.
+{
+  let now=0;
+  const env={window:{},document:{querySelectorAll:()=>[]},setTimeout,clearTimeout,performance:{now:()=>now}};
+  for(const name of ['content-cuts','playback-timing'])
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension/'+name+'.js'),'utf8'),env);
+  const repairs=[];
+  const c={playState:'play',currentTime:5746.65,getRecordingStartTime:()=>.26,
+    streamMgr:{streamHandlers:{audio:{streamType:'cameraVoip',mediaType:'audio',myStreamInfo:{netStream:{internalId:()=>'nsID_8'}}}}},
+    smartPause(){},smartResume(){},backwardByTime(t){repairs.push(t);}};
+  const makeHandler=()=>({
+    isSmartPaused:false,
+    smartPause(){this.isSmartPaused=true;c.smartPause();},
+    smartResume(){this.isSmartPaused=false;c.smartResume();}
+  });
+  const first=c.smartPauseHandler=makeHandler(),original=first.smartPause;
+  const clock=env.window.VadanaPlaybackTiming.create({controller:c,update:t=>{c.currentTime=t;},time:()=>c.currentTime,
+    audioSource:()=>'native',suspend(){},resume(){},change(){},fail:assert.fail});
+  function stall(id,duration){
+    c.smartPauseHandler.smartPause(id);now+=duration;clock.syncPicture(false);
+    assert.ok(clock.held,'native wait must be respected before resume');
+    c.smartPauseHandler.smartResume(id);clock.syncPicture(false);
+    assert.ok(!clock.held);
+  }
+  try{
+    stall('nsID_8',4101);
+    assert.deepEqual(repairs,[]);
+    c.currentTime+=2;now+=2000;stall('nsID_8',5002);
+    assert.deepEqual(repairs,[c.currentTime-.26],'same recording time after converting to the player seek format');
+    c.smartPauseHandler=makeHandler();clock.syncPicture(false);
+    assert.equal(first.smartPause,original);
+    stall('nsID_8',4000);stall('nsID_8',4000);
+    assert.equal(repairs.length,1,'no restart loop even if the player recreates its handler');
+    now+=70000;
+    stall('nsID_9',4000);stall('nsID_9',4000);
+    stall('nsID_8',4100);clock.setPlaying(false);clock.setPlaying(true);stall('nsID_8',5000);
+    assert.equal(repairs.length,1,'unknown streams and user interruptions never trigger a restart');
+    console.log('PASS native VoIP stall recovery, exact seek, cooldown, handler replacement and user pause');
+  }finally{clock.destroy();}
+}
