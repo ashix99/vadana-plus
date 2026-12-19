@@ -60,6 +60,14 @@ storage.set(v2,JSON.stringify({...legacy,speedUp:['KeyA'],volumeUp:['KeyI']}));
 assert.deepEqual([...api.loadKeys().back],['ArrowLeft']);assert.deepEqual([...api.loadKeys().speedUp],['KeyA']);
 assert.deepEqual([...api.loadKeys().forward],['ArrowRight','KeyD']);assert.deepEqual([...api.loadKeys().playPause],['Space']);
 storage.delete(v2);
+const v3='vadana-plus-shortcuts-v3';
+storage.set(v3,JSON.stringify({...legacy,playPause:['Space'],volumeUp:['KeyP']}));
+assert.deepEqual([...api.loadKeys().volumeUp],['KeyP']);
+assert.deepEqual([...api.loadKeys().followChat],[]);
+storage.set(v3,JSON.stringify({...legacy,playPause:['Space'],volumeUp:['KeyQ']}));
+assert.deepEqual([...api.loadKeys().followChat],['KeyP']);
+assert.deepEqual([...api.loadKeys().volumeUp],['KeyQ']);
+storage.delete(v3);
 function frame(){
   const child=new Element();child.defaultView=new Element();child.defaultView.document=child;
   return child;
@@ -72,6 +80,11 @@ viewer.getElementsByTagName=tag=>tag==='iframe'?[{contentDocument:nested}]:[];
 const actions=[],panel=new Element(),controls=api.create({panel,run:name=>actions.push(name)});
 const down=(code,extra)=>window.emit('keydown',{code,...extra}),up=code=>window.emit('keyup',{code});
 for(const view of [window,host.defaultView,viewer.defaultView,nested.defaultView]){
+  assert.ok(view.emit('keydown',{code:'KeyP'}).stopped);
+  view.emit('keydown',{code:'KeyP',repeat:true});assert.equal(timers.size,0);
+  view.emit('keyup',{code:'KeyP'});
+  assert.deepEqual(actions.splice(0),['followChat']);
+  assert.ok(!view.emit('keydown',{code:'KeyP',target:{isContentEditable:true}}).stopped);
   assert.ok(view.emit('keydown',{code:'Space'}).stopped);
   view.emit('keydown',{code:'Space',repeat:true});assert.equal(timers.size,0);
   assert.ok(view.emit('keyup',{code:'Space'}).stopped);

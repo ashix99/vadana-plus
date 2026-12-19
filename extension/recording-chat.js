@@ -38,24 +38,40 @@
   }
   function format(time){const n=Math.max(0,Math.floor(time));return [n/3600|0,(n%3600)/60|0,n%60].map(v=>String(v).padStart(2,'0')).join(':');}
   function create({controller:c,seek}){
-    let nativeArea,podRoot,host,area,followButton,status,rows=[],messages=[],signature='',following=true,currentKey='',dead=false,resizeObserver;
-    let nativeTop=34,autoUntil=0,notice='',noticeUntil=0,loading=true;
+    let nativeArea,podRoot,host,area,followButton,status,noticeBox,rows=[],messages=[],signature='',following=true,currentKey='',dead=false,resizeObserver;
+    let gesture=null,notice='',noticeUntil=0,loading=true;
     const getTime=()=>Number(c.currentTime)||0;
     function center(){
       if(!area)return;
       const current=rows.filter(r=>r.dataset.chatState==='current');
       if(!current.length)return;
       const first=current[0].getBoundingClientRect(),last=current.at(-1).getBoundingClientRect(),bounds=area.getBoundingClientRect();
-      autoUntil=performance.now()+150;
+      gesture=null;
       area.scrollTo({top:Math.max(0,area.scrollTop+(first.top+last.bottom)/2-(bounds.top+bounds.bottom)/2),behavior:'instant'});
     }
-    function setFollowing(value,scroll=false){following=value;if(followButton){followButton.setAttribute('aria-pressed',String(value));followButton.textContent=value?'دنبال‌کردن پیام جاری فعال است':'برگشت به پیام جاری';}if(value&&scroll)center();}
-    function manual(event){
-      if(event.type==='keydown'&&!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))return;
-      if(event.type==='keydown'&&event.target.closest('button,input'))return;
-      setFollowing(false);
+    function setFollowing(value,scroll=false){
+      gesture=null;
+      following=value;
+      followButton?.setAttribute('aria-checked',String(value));
+      if(value&&scroll)center();
     }
-    function scroll(){if(performance.now()>autoUntil)setFollowing(false);}
+    // Seeking, layout changes and delayed scroll events aren't user input.
+    function trackScroll(event){
+      if(!following||event.defaultPrevented||event.ctrlKey||event.metaKey)return;
+      if(event.type==='wheel'&&!event.deltaY)return;
+      if(event.type==='keydown'&&(event.target!==area||!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)))return;
+      if(event.type==='pointerdown'){
+        const x=event.clientX-area.getBoundingClientRect().left;
+        if(event.target!==area||(x>=area.clientLeft&&x<area.clientLeft+area.clientWidth))return;
+      }
+      gesture={top:area.scrollTop,until:performance.now()+500,scrollbar:event.type==='pointerdown'};
+    }
+    function scroll(){
+      if(gesture&&area.scrollTop!==gesture.top&&(gesture.scrollbar||performance.now()<gesture.until))setFollowing(false);
+    }
+    function releaseScrollbar(){
+      if(gesture?.scrollbar){scroll();gesture=null;}
+    }
     function padding(){
       if(!area)return;const pads=area.querySelectorAll('.vp-chat-pad');
       if(pads.length!==2)return;
@@ -66,8 +82,12 @@
       const states=stateAt(messages,getTime()),next=[];
       rows.forEach((row,i)=>{if(row.dataset.chatState!==states[i])row.dataset.chatState=states[i];if(states[i]==='current')next.push(messages[i].key);});
       const key=next.join('|');if(key!==currentKey||force){currentKey=key;if(following)center();}
-      if(status){const text=performance.now()<noticeUntil?notice:loading?'در حال دریافت پیام‌ها…':`${messages.length.toLocaleString('en-US')} پیام از کل ضبط`;
-        if(status.textContent!==text)status.textContent=text;}
+      if(status){
+        const count=loading&&!messages.length?'…':messages.length.toLocaleString('en-US');
+        if(status.textContent!==count)status.textContent=count;
+        const text=performance.now()<noticeUntil?notice:loading?'در حال دریافت پیام‌ها…':'';
+        if(noticeBox.textContent!==text)noticeBox.textContent=text;
+      }
     }
     function jump(message){
       if(message.time===null)return;
@@ -93,22 +113,37 @@
       padding();updateState(true);
     }
     function detach(){
-      resizeObserver?.disconnect();nativeArea?.classList.remove('vp-native-chat-hidden');host?.remove();host=area=status=followButton=nativeArea=podRoot=undefined;rows=[];signature='';currentKey='';
+      window.removeEventListener('pointerup',releaseScrollbar,true);
+      window.removeEventListener('pointercancel',releaseScrollbar,true);
+      window.removeEventListener('blur',releaseScrollbar);
+      resizeObserver?.disconnect();nativeArea?.classList.remove('vp-native-chat-hidden');host?.remove();host=area=status=noticeBox=followButton=nativeArea=podRoot=undefined;rows=[];signature='';currentKey='';
     }
     function mount(pod){
-      detach();podRoot=pod;nativeArea=pod.querySelector('#chatContentArea');nativeTop=pod.querySelector('#chatTabBar')?.getBoundingClientRect().height||34;nativeArea?.classList.add('vp-native-chat-hidden');
-      host=document.createElement('section');host.id='vp-recording-chat';host.setAttribute('aria-label','تمام پیام‌های ضبط');host.style.top=nativeTop+'px';
+      detach();podRoot=pod;nativeArea=pod.querySelector('#chatContentArea');nativeArea?.classList.add('vp-native-chat-hidden');
+      host=document.createElement('section');host.id='vp-recording-chat';host.setAttribute('aria-label','تمام پیام‌های ضبط');
       const tools=document.createElement('div');tools.className='vp-chat-follow-tools';tools.dir='rtl';
-      followButton=document.createElement('button');followButton.type='button';followButton.addEventListener('click',()=>setFollowing(true,true));
-      status=document.createElement('span');status.setAttribute('role','status');status.setAttribute('aria-live','polite');tools.append(followButton,status);
+      const title=document.createElement('strong');title.textContent='پیام‌ها';
+      status=document.createElement('span');status.className='vp-chat-total';status.dir='ltr';
+      followButton=document.createElement('button');followButton.type='button';
+      followButton.className='vp-chat-follow';followButton.setAttribute('role','switch');
+      followButton.setAttribute('aria-label','دنبال کردن پیام');
+      followButton.textContent='دنبال کردن پیام';
+      followButton.addEventListener('click',()=>setFollowing(!following,true));
+      tools.append(title,status,followButton);
+      noticeBox=document.createElement('div');noticeBox.className='vp-chat-notice';
+      noticeBox.dir='rtl';noticeBox.setAttribute('role','status');
       area=document.createElement('div');area.id='vp-recording-chat-scroll';area.tabIndex=0;area.setAttribute('aria-label','پیام‌های کامل کلاس');
-      for(const event of ['wheel','touchstart','pointerdown','keydown'])area.addEventListener(event,manual,{passive:true});area.addEventListener('scroll',scroll,{passive:true});
+      for(const event of ['wheel','touchmove','pointerdown','keydown'])area.addEventListener(event,trackScroll,{passive:true});
+      area.addEventListener('scroll',scroll,{passive:true});
+      window.addEventListener('pointerup',releaseScrollbar,true);
+      window.addEventListener('pointercancel',releaseScrollbar,true);
+      window.addEventListener('blur',releaseScrollbar);
       // Keep native pod drag/selection handlers from cancelling text selection.
       // Default browser selection/copy stays intact; controls still receive clicks.
       for(const event of ['pointerdown','mousedown','selectstart','copy'])area.addEventListener(event,e=>{
         if(e.target.closest('.vp-recording-message')&&!e.target.closest('button'))e.stopPropagation();
       });
-      host.append(tools,area);pod.append(host);setFollowing(following);
+      host.append(tools,noticeBox,area);pod.append(host);setFollowing(following);
       if(typeof ResizeObserver==='function'){resizeObserver=new ResizeObserver(()=>{padding();if(following)center();});resizeObserver.observe(area);}
     }
     function sync(){
@@ -119,7 +154,8 @@
       const value=JSON.stringify(model.messages);if(value!==signature){signature=value;render(model.messages);}else updateState();
     }
     const timer=setInterval(sync,100);
-    return {sync,getArea:()=>area,pauseFollowing:()=>setFollowing(false),scrollEdge(end){setFollowing(false);autoUntil=performance.now()+150;area?.scrollTo({top:end?area.scrollHeight:0,behavior:'instant'});},
+    return {sync,getArea:()=>area,resumeFollowing:()=>setFollowing(true,true),
+      scrollEdge(end){gesture=null;area?.scrollTo({top:end?area.scrollHeight:0,behavior:'instant'});},
       get status(){return {count:messages.length,future:rows.filter(r=>r.dataset.chatState==='future').length,current:rows.filter(r=>r.dataset.chatState==='current').length,following,loading};},
       destroy(){dead=true;clearInterval(timer);detach();messages=[];}};
   }

@@ -6,16 +6,32 @@
   const rates=window.VadanaPlaybackTiming.rates;
   const controls=window.VadanaControls;
   const speedPresets=[0.5,1,1.5,2];
-  let closeSpeedPresets;
+  let closeSpeedPresets, speedControl;
   const key = 'vadana-plus-v1';
-  let settings = { rate: 1, dark: true, chat: true, hideVideo: true };
+  // The storage bridge lives in a separate JS world. Do not depend on its globals.
+  const settings = { rate: 1, dark: true, hideVideo: true, chat:true, columns:false };
+  function layoutFields({chat,columns,sideRatio,attendeesRatio,columnsRatio,membersRatio}) {
+    const layout = {chat,columns};
+    for (const [name,value] of Object.entries({sideRatio,attendeesRatio,columnsRatio,membersRatio})) {
+      if (Number.isFinite(value) && value > 0 && value < 1) layout[name] = value;
+    }
+    return layout;
+  }
+  let layoutReady = false, previousLayout;
+  document.addEventListener('vadana-plus-layout', event => {
+    if (layoutReady || typeof event.detail !== 'string' || event.detail.length > 512) return;
+    let value;
+    try { value = JSON.parse(event.detail); } catch { return; }
+    if (typeof value?.chat !== 'boolean' || typeof value.columns !== 'boolean') return;
+    const layout = layoutFields(value);
+    Object.assign(settings,layout);
+    previousLayout = JSON.stringify(layout);
+    layoutReady = true;
+  });
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    for (const k of ['dark', 'chat', 'hideVideo','liveColumns','recordingColumns']) if (typeof saved?.[k] === 'boolean') settings[k] = saved[k];
+    for (const k of ['dark','hideVideo']) if (typeof saved?.[k] === 'boolean') settings[k] = saved[k];
     if (rates.valid(saved?.rate)) settings.rate = saved.rate;
-    if (Number.isFinite(saved?.sideRatio) && saved.sideRatio > 0 && saved.sideRatio < 1) settings.sideRatio = saved.sideRatio;
-    if (Number.isFinite(saved?.attendeesRatio) && saved.attendeesRatio > 0 && saved.attendeesRatio < 1) settings.attendeesRatio = saved.attendeesRatio;
-    for (const k of ['columnsRatio','membersRatio']) if (Number.isFinite(saved?.[k]) && saved[k]>0 && saved[k]<1) settings[k]=saved[k];
     if (saved?.palettes && typeof saved.palettes === 'object') settings.palettes = saved.palettes;
   } catch { /* Storage can be disabled. */ }
   let requireModule, controller, controllerView, volume, audio, toolbar;
@@ -60,7 +76,13 @@
   });
 
   function save() {
-    try { localStorage.setItem(key, JSON.stringify(settings)); } catch { /* optional */ }
+    const layout = JSON.stringify(layoutFields(settings));
+    if (layoutReady && previousLayout !== layout) {
+      previousLayout = layout;
+      document.dispatchEvent(new CustomEvent('vadana-plus-save-layout',{detail:layout}));
+    }
+    const {rate,dark,hideVideo,palettes} = settings;
+    try { localStorage.setItem(key, JSON.stringify({rate,dark,hideVideo,palettes})); } catch { /* optional */ }
     document.dispatchEvent(new CustomEvent('vadana-plus-theme-changed'));
   }
   function findController() {
@@ -146,7 +168,7 @@
     audioEngine.setRate(rate).catch(error => updateControls(error.message));
     updateControls();
   }
-  function stepRate(direction,step=0.1,input=toolbar?.querySelector('[data-speed]'),current=audioEngine?.status.wantedRate??activeRate){
+  function stepRate(direction,step=0.1,input=speedControl?.querySelector('[data-speed]'),current=audioEngine?.status.wantedRate??activeRate){
     if(!input||!audioEngine)return;
     const value=Math.max(rates.min,Math.min(rates.max,(Math.round(current*10)+direction*Math.round(step*10))/10));
     input.removeAttribute('aria-invalid');input.value=String(value);setRate(value);
@@ -173,13 +195,12 @@
     if (s.mediaWaiting) return 'در انتظار رسانه در زمان انتخاب‌شده…';
     return s.rate !== 1 ? (audioMode==='streaming'?'پخش تکه‌ای؛ حافظه کمتر':audioMode==='opus'?'پخش کم‌حافظه؛ آماده‌سازی سریع':'پخش از فایل کامل؛ حفظ زیر و بمی') : 'پخش عادی';
   }
-  const columnKey = () => liveMode ? 'liveColumns' : 'recordingColumns';
-  const columnsRequested = () => settings[columnKey()] === true;
+  const columnsRequested = () => settings.columns;
   const expandedChat = () => settings.chat && !columnsRequested();
   const searchEnabled = () => settings.chat || columnsRequested();
   function updateControls(message) {
     if (!toolbar) return;
-    const speedInput=toolbar.querySelector('[data-speed]'),chosen=audioEngine?.status.wantedRate||activeRate;
+    const speedInput=speedControl?.querySelector('[data-speed]'),chosen=audioEngine?.status.wantedRate||activeRate;
     for (const [action,value] of [['dark',settings.dark],['chat',expandedChat()],['columns',columnsRequested()],['video',settings.hideVideo]]) {
       toolbar.querySelector('[data-action='+action+']')?.setAttribute('aria-pressed',String(value));
     }
@@ -190,11 +211,11 @@
     }
     if(document.activeElement!==speedInput&&speedInput.getAttribute('aria-invalid')!=='true')speedInput.value=String(chosen);
     speedInput.disabled=!audioEngine;speedInput.setAttribute('aria-valuenow',String(chosen));
-    toolbar.querySelector('[data-speed-down]').disabled=!audioEngine||chosen<=rates.min;
-    toolbar.querySelector('[data-speed-up]').disabled=!audioEngine||chosen>=rates.max;
-    toolbar.querySelector('[data-speed-reset]').disabled=!audioEngine;
+    speedControl.querySelector('[data-speed-down]').disabled=!audioEngine||chosen<=rates.min;
+    speedControl.querySelector('[data-speed-up]').disabled=!audioEngine||chosen>=rates.max;
+    speedControl.querySelector('[data-speed-reset]').disabled=!audioEngine;
     for(const value of speedPresets){
-      const preset=toolbar.querySelector(`[data-speed-preset="${value}"]`);
+      const preset=speedControl.querySelector(`[data-speed-preset="${value}"]`);
       preset.disabled=!audioEngine;
       preset.setAttribute('aria-pressed',String(value===chosen));
     }
@@ -338,25 +359,26 @@
     if (mapCursor && Number.isFinite(ratio)) mapCursor.style.left = `${Math.max(0, Math.min(1, ratio)) * 100}%`;
   }
   function bindSpeedPresets(input,choose){
-    const entry=toolbar.querySelector('.vp-speed-entry');
-    const panel=toolbar.querySelector('#vp-speed-presets');
+    const entry=speedControl.querySelector('.vp-speed-entry');
+    const panel=speedControl.querySelector('#vp-speed-presets');
     function position(){
       const rect=input.getBoundingClientRect();
       const width=panel.offsetWidth;
       const left=Math.max(8,Math.min(rect.left+(rect.width-width)/2,document.documentElement.clientWidth-width-8));
       panel.style.left=Math.round(left)+'px';
+      panel.style.bottom=Math.max(8,Math.round(window.innerHeight-rect.top+9))+'px';
     }
     function close(){controls.close(panel);}
     function stopPositioning(){
       window.removeEventListener('resize',position);
-      toolbar.removeEventListener('scroll',position);
+      document.removeEventListener('scroll',position,true);
     }
     function open(){
       if(input.disabled||!panel.hidden)return;
       controls.show(panel,input,stopPositioning);
       position();
       window.addEventListener('resize',position);
-      toolbar.addEventListener('scroll',position);
+      document.addEventListener('scroll',position,true);
     }
     input.addEventListener('click',open);
     input.addEventListener('focus',open);
@@ -370,7 +392,7 @@
     // an intermediate speed and start preparing the wrong audio.
     panel.addEventListener('mousedown',event=>event.preventDefault());
     for(const value of speedPresets){
-      const button=toolbar.querySelector(`[data-speed-preset="${value}"]`);
+      const button=speedControl.querySelector(`[data-speed-preset="${value}"]`);
       button.addEventListener('click',()=>{
         choose(value);
         close();
@@ -382,6 +404,14 @@
     });
     return close;
   }
+  function placeSpeedControl() {
+    if (!speedControl) return;
+    const icons = document.querySelector('#playBarIcons');
+    if (!icons) return;
+    const gear = icons.querySelector('#vp-seek-settings-toggle');
+    if (gear && gear.nextElementSibling !== speedControl) gear.after(speedControl);
+    else if (!gear && speedControl.parentElement !== icons) icons.append(speedControl);
+  }
   function mount() {
     if (toolbar?.isConnected) return;
     closeSpeedPresets?.();
@@ -390,16 +420,6 @@
     toolbar.dir = 'rtl';
     toolbar.setAttribute('aria-label', 'ابزارهای وادانا پلاس');
     toolbar.innerHTML = `<strong>وادانا<span>پلاس</span></strong>${liveMode?'<em class="vp-live-badge">کلاس آنلاین</em>':`
-      <div class="vp-speed-control" role="group" aria-label="سرعت پخش">
-        <span>سرعت</span><button type="button" data-speed-down aria-label="کاهش سرعت به اندازهٔ 0.1" disabled>−</button>
-        <span class="vp-speed-entry">
-          <input data-speed type="text" inputmode="decimal" role="spinbutton" aria-label="سرعت پخش" aria-controls="vp-speed-presets" aria-expanded="false" aria-valuemin="${rates.min}" aria-valuemax="${rates.max}" aria-valuenow="1" value="1" disabled>
-          <span id="vp-speed-presets" role="group" aria-label="انتخاب سریع سرعت پخش" dir="ltr" popover="manual" hidden>
-            ${speedPresets.map(value=>`<button type="button" data-speed-preset="${value}" aria-label="سرعت ${value} برابر" disabled>${value}×</button>`).join('')}
-          </span>
-          <button type="button" data-speed-reset aria-label="بازگشت سرعت به 1×" title="بازگشت سرعت به 1×" disabled>×</button>
-        </span><button type="button" data-speed-up aria-label="افزایش سرعت به اندازهٔ 0.1" disabled>+</button>
-      </div>
       <button type="button" data-action="skip-empty" aria-pressed="false" disabled>حذف بخش های خالی</button>`}
       <button type="button" data-action="dark" title="روشن یا خاموش کردن تم تاریک">☾ تاریک</button>
       <button type="button" data-action="chat" title="باز و بسته کردن چت تمام‌ارتفاع">↕ چت</button>
@@ -409,7 +429,26 @@
       <button type="button" data-action="video" title="پنهان کردن پنل دوربین VIDEO؛ محتوای SHARE باقی می‌ماند">بدون VIDEO</button>
       <a class="vp-author" href="https://t.me/Ashix99" target="_blank" rel="noopener noreferrer" title="ساخته‌شده توسط @Ashix99؛ ارسال پیشنهاد در تلگرام" aria-label="ساخته‌شده توسط Ashix99؛ ارسال پیشنهاد در تلگرام"><span class="vp-author-copy"><span class="vp-author-prefix">ساخته‌شده توسط </span><bdi dir="ltr">@Ashix99</bdi><span class="vp-author-feedback"> — پیشنهاد یا بازخورد داری؟ در تلگرام پیام بده.</span></span></a>
       <small role="status" aria-live="polite"></small>`;
-    const speedInput=toolbar.querySelector('[data-speed]');
+    speedControl?.remove();
+    speedControl = undefined;
+    if (!liveMode) {
+      speedControl = document.createElement('div');
+      speedControl.id = 'vp-speed-control';
+      speedControl.dir = 'rtl';
+      speedControl.setAttribute('role','group');
+      speedControl.setAttribute('aria-label','سرعت پخش');
+      speedControl.innerHTML = `
+        <span>سرعت</span><button type="button" data-speed-down aria-label="کاهش سرعت به اندازهٔ 0.1" disabled>−</button>
+        <span class="vp-speed-entry">
+          <input data-speed type="text" inputmode="decimal" role="spinbutton" aria-label="سرعت پخش" aria-controls="vp-speed-presets" aria-expanded="false" aria-valuemin="${rates.min}" aria-valuemax="${rates.max}" aria-valuenow="1" value="1" disabled>
+          <span id="vp-speed-presets" role="group" aria-label="انتخاب سریع سرعت پخش" dir="ltr" popover="manual" hidden>
+            ${speedPresets.map(value=>`<button type="button" data-speed-preset="${value}" aria-label="سرعت ${value} برابر" disabled>${value}×</button>`).join('')}
+          </span>
+          <button type="button" data-speed-reset aria-label="بازگشت سرعت به 1×" title="بازگشت سرعت به 1×" disabled>×</button>
+        </span><button type="button" data-speed-up aria-label="افزایش سرعت به اندازهٔ 0.1" disabled>+</button>
+      `;
+    }
+    const speedInput=speedControl?.querySelector('[data-speed]');
     function chooseSpeed(value){
       speedInput.removeAttribute('aria-invalid');speedInput.value=String(value);setRate(value);
     }
@@ -432,17 +471,17 @@
       if(event.key==='Escape'){speedInput.removeAttribute('aria-invalid');speedInput.value=String(audioEngine?.status.wantedRate||activeRate);updateControls();}
       if(event.key==='ArrowUp'||event.key==='ArrowDown'){event.preventDefault();stepSpeed(event.key==='ArrowUp'?1:-1);}
     });
-    toolbar.querySelector('[data-speed-down]')?.addEventListener('click',()=>stepSpeed(-1));
-    toolbar.querySelector('[data-speed-up]')?.addEventListener('click',()=>stepSpeed(1));
-    toolbar.querySelector('[data-speed-reset]')?.addEventListener('click',()=>chooseSpeed(1));
+    speedControl?.querySelector('[data-speed-down]')?.addEventListener('click',()=>stepSpeed(-1));
+    speedControl?.querySelector('[data-speed-up]')?.addEventListener('click',()=>stepSpeed(1));
+    speedControl?.querySelector('[data-speed-reset]')?.addEventListener('click',()=>chooseSpeed(1));
     toolbar.addEventListener('click', e => {
       const action = e.target.closest('button')?.dataset.action;
       if (action === 'columns') {
-        settings[columnKey()] = !columnsRequested();
+        settings.columns = !columnsRequested();
         save(); applyLayout(); return;
       }
       if (action === 'chat' && columnsRequested()) {
-        settings[columnKey()] = false;
+        settings.columns = false;
         settings.chat = true;
         save(); applyLayout(); return;
       }
@@ -478,6 +517,11 @@
     if(!seekControls&&cuts&&window.VadanaSeekControls)seekControls=window.VadanaSeekControls.create({
       seekBy:cuts.seekBy,
       shortcutActions:{
+        followChat(){
+          if(!recordingChat?.getArea())return;
+          recordingChat.resumeFollowing();
+          controls.notify('دنبال کردن پیام روشن شد');
+        },
         playPause(){
           const start=document.querySelector('#play-recording-shim-button');
           if(start){start.click();return;}
@@ -490,12 +534,13 @@
       }
     });
     seekControls?.sync();
+    placeSpeedControl();
     if (!downloads && window.VadanaDownloads) downloads = window.VadanaDownloads.create({controller, getAudio: () => audioEngine, getScreen: () => screenVideo, getCuts:()=>cuts, toolbar});
     downloads?.sync();
     if(!recordingChat&&window.VadanaRecordingChat&&cuts)recordingChat=window.VadanaRecordingChat.create({controller,seek:time=>cuts.seekOriginal(time)});
     recordingChat?.sync();
     if (!chatSearch && window.VadanaChatSearch) chatSearch = window.VadanaChatSearch.create(searchEnabled,recordingChat?{
-      getArea:()=>recordingChat.getArea(),onNavigate:()=>recordingChat.pauseFollowing(),messageSelector:'[data-vp-chat-message]',scopeLabel:'جست‌وجو در تمام پیام‌های ضبط'
+      getArea:()=>recordingChat.getArea(),messageSelector:'[data-vp-chat-message]',scopeLabel:'جست‌وجو در تمام پیام‌های ضبط'
     }:{});
     chatSearch?.sync();
     if (!audioEngine) {
@@ -546,6 +591,7 @@
       document.removeEventListener('DOMContentLoaded', start);
       cuts?.destroy(); downloads?.destroy();
       closeSpeedPresets?.();
+      speedControl?.remove(); speedControl=undefined;
       toolbar?.remove();
       chatSearch?.destroy();
       recordingChat?.destroy();
@@ -570,6 +616,7 @@
   }
   function disableLive(){
     controls.destroy();
+    speedControl?.remove(); speedControl=undefined;
     toolbar?.remove(); toolbar=undefined; chatSearch?.destroy(); chatSearch=undefined; appearance?.destroy(); appearance=undefined;
     for(const name of ['vp-active','vp-dark','vp-chat-expanded','vp-hide-video','vp-live'])document.documentElement.classList.remove(name);
   }

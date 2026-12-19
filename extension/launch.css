@@ -1,0 +1,200 @@
+/* Keep native show/hide state. The browser action remains the site's own link. */
+/* Live entry only. Preserve the native layout, branding and background artwork. */
+html[data-vp-live-entry] #launchOptionsDialog[data-vp-choosing] {opacity:0 !important;pointer-events:none !important}
+html[data-vp-live-entry] :is(#meetingPagesGuideDiv,#firefoxLaunchOptionsPage,#mobileOptionsBackground,#loginFormX,.loginBGColor,.login-page-footer) {
+  background-color:var(--vp-bg) !important;
+  color:var(--vp-fg) !important;
+}
+html[data-vp-live-entry] #meetingPagesGuideDiv :is(.login-page-header p,.loginTitle,.copy-right,.loginField,.login-page-footer) {
+  color:var(--vp-fg) !important;
+}
+html[data-vp-live-entry] #meetingPagesGuideDiv .horizontal-line {
+  background-color:var(--vp-border) !important;
+  border-color:var(--vp-border) !important;
+}
+html[data-vp-live-entry] #launchOptionsDialog :is(.coral3-Dialog-wrapper,.coral3-Dialog-header,.coral3-Dialog-content,.remember-choice) {
+  background-color:var(--vp-panel) !important;
+  border-color:var(--vp-border) !important;
+}
+html[data-vp-live-entry] #launchOptionsDialog :is(.open-in-browser-button,.open-in-app-button) {
+  background-color:var(--vp-message) !important;
+  border-color:var(--vp-border) !important;
+}
+html[data-vp-live-entry] #launchOptionsDialog * {color:var(--vp-fg) !important}
+html[data-vp-live-entry] #launchOptionsDialog :is(a,.button-subtext) {color:var(--vp-accent) !important}
+[data-vp-boot] {
+  --vp-logo: url("chrome-extension://__MSG_@@extension_id__/icons/icon128.png");
+}
+[data-vp-boot] #meetingPagesGuideDiv :is(#launchMeetingPage,#launchMeetingOptionsPage):has(> .vp-intro) {
+  position: fixed !important;
+  inset: 0 !important;
+  width: auto !important;
+  height: auto !important;
+  overflow: auto !important;
+  margin: 0 !important;
+  transform: none !important;
+  box-sizing: border-box;
+  padding: clamp(16px, calc(50dvh - 215px), 32dvh) 16px 22px !important;
+  background: radial-gradient(ellipse at 50% 0%, var(--vp-selected), transparent 60%), var(--vp-bg) !important;
+  color: var(--vp-fg);
+  text-align: center;
+  direction: rtl;
+  font: 400 16px/1.8 var(--vp-font-family);
+}
+[data-vp-boot] #launchMeetingPage:has(> .vp-intro) > :not(.vp-intro),
+[data-vp-boot] #launchMeetingOptionsPage:has(> .vp-intro) > :not(.vp-intro,.vp-launch-footer,.button-div:has(> a.anchor-link)),
+.vp-course:empty {display: none !important}
+.vp-intro, .vp-launch-footer {
+  margin: 0 auto;
+  max-width: 580px;
+  overflow-wrap: anywhere;
+  font-family: var(--vp-font-family) !important;
+}
+.vp-brand, [data-vp-boot] [class*=connectCurtain--] [class*=productName--] {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  direction: rtl;
+  color: var(--vp-fg);
+  font: 700 22px/1.5 var(--vp-font-family);
+}
+.vp-brand::before, [data-vp-boot] [class*=connectCurtain--] [class*=productName--]::before {
+  content: "";
+  width: 44px;
+  height: 44px;
+  background: var(--vp-logo) center/contain no-repeat;
+}
+.vp-brand {margin-bottom: clamp(24px,6vh,60px)}
+.vp-intro .vp-course, .vp-instruction {
+  font: 700 clamp(19px,3vw,28px)/1.6 var(--vp-font-family);
+  color: var(--vp-fg);
+  margin: 0 0 10px;
+}
+.vp-course:not(:empty) + .vp-instruction {font-size:17px;font-weight:400}
+.vp-credit,.vp-progress,.vp-launch-help {color:var(--vp-muted);font-size:15px}
+.vp-progress::before {
+  content:"";
+  display:block;
+  margin:24px auto 16px;
+  width:32px;height:32px;
+  border:3px solid var(--vp-border);
+  border-top-color:var(--vp-accent);
+  border-radius:50%;
+  animation:vp-turn 1s linear infinite;
+}
+@keyframes vp-turn {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce) {.vp-progress::before {animation:none}}
+[data-vp-boot] #launchMeetingOptionsPage .vp-intro + .button-div {
+  width:100% !important;height:auto !important;margin:24px auto !important;
+}
+[data-vp-boot] #meetingPagesGuideDiv #launchMeetingOptionsPage .vp-intro + .button-div > a.anchor-link {
+  display:inline-flex !important;
+  align-items:center;
+  justify-content:center;
+  width:min(100%,300px);
+  min-height:54px;
+  border-radius:var(--lc-radius, 5px);
+  background:var(--vp-accent) !important;
+  color:var(--vp-bg) !important;
+  font:700 19px/1.5 var(--vp-font-family) !important;
+  cursor:pointer;
+  text-decoration:none;
+}
+.vp-intro + .button-div a:hover {filter:brightness(1.09)}
+.vp-launch-footer {border-top:1px solid var(--vp-border);padding-top:10px;max-width:390px}
+.vp-launch-footer .vp-resource {
+  display:inline-block;
+  color:var(--vp-accent);
+  padding:8px;
+  font:600 15px/1.8 var(--vp-font-family);
+  text-underline-offset:4px;
+}
+.vp-resource:focus-visible {outline:2px solid var(--vp-focus)}
+/* Only change the preparation labels. Leave the university artwork and progress intact. */
+[data-vp-boot] [class*=connectCurtain--] [class*=productName--],
+[data-vp-boot] [class*=connectCurtain--] [data-vp-course],
+[data-vp-boot] [class*=connectCurtain--] [class*=preparingMessage--] {
+  font-size:0 !important;
+  line-height:0 !important;
+  direction:rtl;
+  white-space:normal !important;
+  overflow-wrap:anywhere;
+  height:auto !important;
+}
+[data-vp-boot] [class*=connectCurtain--] [class*=productName--] > *,
+[data-vp-boot] [class*=connectCurtain--] :is(img,[class*=productLogo--]):has(~ [class*=productName--]) {display:none !important}
+[data-vp-boot] [class*=connectCurtain--] [class*=productName--]::before {width:32px;height:32px}
+[data-vp-boot] [class*=connectCurtain--] [class*=productName--]::after {
+  content:"وادانا پلاس";font:700 18px/1.6 var(--vp-font-family);
+}
+[data-vp-boot] [class*=connectCurtain--] [data-vp-course]::after {
+  content:attr(data-vp-course);font:700 clamp(16px,2vw,20px)/1.6 var(--vp-font-family);
+}
+[data-vp-boot] [class*=connectCurtain--] [class*=preparingMessage--]::after {
+  content:"در حال آماده‌سازی کلاس…";font:400 15px/1.6 var(--vp-font-family);
+}
+/* The site keeps ownership of the original meter and loading lifecycle. */
+html[data-vp-boot][data-vp-entering] [class*=connectCurtain--] {
+  visibility:hidden !important;
+}
+.vp-entry-loader {
+  position:fixed;
+  inset:0;
+  z-index:9999;
+  pointer-events:none;
+  display:grid;
+  place-content:center;
+  justify-items:center;
+  grid-template-columns:min(420px,88vw);
+  text-align:center;
+  background:radial-gradient(ellipse at 50% 40%,var(--vp-selected),transparent 58%),var(--vp-bg);
+  color:var(--vp-fg);
+  font:400 16px/1.7 var(--vp-font-family);
+}
+.vp-entry-loader .vp-brand {margin:0 0 clamp(12px,4vh,36px);font-size:21px}
+.vp-entry-loader .vp-brand::before {width:48px;height:48px}
+.vp-entry-title {
+  font-size:clamp(20px,4vw,27px);
+  font-weight:700;
+  max-width:100%;
+  overflow-wrap:anywhere;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+}
+.vp-entry-status {color:var(--vp-muted);font-size:15px;margin-top:6px}
+.vp-entry-track {
+  direction:ltr;
+  width:90%;
+  background:var(--vp-border);
+  height:8px;
+  border-radius:99px;
+  overflow:hidden;
+  margin-top:clamp(14px,4vh,30px);
+}
+.vp-entry-track::before {
+  content:"";
+  display:block;
+  height:100%;
+  width:var(--vp-progress,0%);
+  border-radius:inherit;
+  background:linear-gradient(90deg,var(--vp-focus),var(--vp-accent));
+  transition:width .25s ease-out;
+}
+.vp-entry-track:not([aria-valuenow])::before {
+  width:35%;
+  animation:vp-loading-slide 1.25s ease-in-out infinite alternate;
+}
+@keyframes vp-loading-slide {to {transform:translateX(185%)}}
+.vp-entry-number {
+  min-height:1.7em;
+  color:var(--vp-accent);
+  font-weight:600;
+  margin-top:10px;
+  font-variant-numeric:tabular-nums;
+}
+@media (prefers-reduced-motion:reduce) {
+  .vp-entry-loader .vp-entry-track::before {animation:none;transition:none;margin:auto}
+}

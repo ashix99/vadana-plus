@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Vadana Class Plus | وادانا پلاس",
-  "version": "2.2.20",
+  "version": "2.2.21",
   "background": { "service_worker": "update-worker.js" },
   "description": "پخش سریع صوت، حالت کم‌حافظه WebCodecs/Opus، نوار فشردهٔ محتوا، دانلود فایل‌ها، تم دلخواه و چت خوانا در ضبط وادانا",
   "minimum_chrome_version": "111",
@@ -26,21 +26,29 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["fonts/*.woff2"],
+      "resources": ["fonts/*.woff2", "icons/icon128.png"],
       "matches": ["https://*.ec.iau.ir/*"]
     }
   ],
   "content_scripts": [
     {
+      "matches": ["https://*.ec.iau.ir/*"],
+      "js": ["browser-entry.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
       "matches": [
         "https://*.ec.iau.ir/*"
       ],
       "js": [
-        "early-theme.js"
+        "early-theme.js",
+        "launch.js"
       ],
       "css": [
         "content-typography.css",
-        "theme.css"
+        "theme.css",
+        "launch.css"
       ],
       "run_at": "document_start",
       "all_frames": true,
@@ -51,6 +59,7 @@
         "https://*.ec.iau.ir/common/meetinghtml/*"
       ],
       "js": [
+        "chat-layout.js",
         "state-bridge.js",
         "update-ui.js"
       ],

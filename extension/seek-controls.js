@@ -96,7 +96,7 @@
       <label>پرش عقب و جلو <input type="text" inputmode="numeric" aria-label="تعداد ثانیهٔ پرش"><span>ثانیه</span></label>
       <label>تغییر سرعت با میان‌بر <input data-step="speed" type="text" inputmode="decimal" aria-label="گام سرعت میان‌بر"><span>برابر</span></label>
       <label>تغییر صدا با میان‌بر <input data-step="volume" type="text" inputmode="numeric" aria-label="گام صدای میان‌بر"><span>درصد</span></label>
-      <p>دکمه‌های + و − بالای صفحه همیشه سرعت را 0.1 تغییر می‌دهند.</p>
+      <p>دکمه‌های + و − کنار نوار پخش همیشه سرعت را 0.1 تغییر می‌دهند.</p>
       <div class="vp-step-actions"><button type="button" data-save>ذخیره</button><button type="button" data-reset-steps>مقادیر پیش‌فرض</button></div>
       <p role="status" aria-live="polite"></p>`;
     document.body.append(panel);
@@ -110,7 +110,7 @@
     });
     const shortcuts=window.VadanaShortcuts?.create({panel,run(action){
       if(action==='back'||action==='forward')jumpBy(action==='back'?-1:1);
-      else if(action==='playPause')shortcutActions?.playPause?.();
+      else if(action==='playPause'||action==='followChat')shortcutActions?.[action]?.();
       else shortcutActions?.[action]?.(action.startsWith('speed')?steps.speed:steps.volume);
     }});
     sync();return {sync,get seconds(){return steps.seconds;},destroy(){

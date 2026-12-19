@@ -5,6 +5,16 @@
   const openDialog='[role=dialog][aria-modal=true]:has(.spectrum-Dialog.is-open)';
   function create({visualWaiting=()=>false}={}){
     let badge,previousFocus=document.activeElement;
+    // Close only the paired Classic View notice, including any re-mounted copy.
+    const dismissed = new WeakSet();
+    function dismissClassicTip(){
+      const close = document.getElementById('switch-to-classic-view-notifier_0');
+      if (!close || dismissed.has(close) || close.disabled) return;
+      const alert = close.closest('[role=alert]');
+      if (!alert?.querySelector('#switch-to-classic-view-notifier_1')) return;
+      dismissed.add(close);
+      close.click();
+    }
     const managed=new Map(),background=new Map();
     const remember=e=>{if(!e.target.closest?.('[role=dialog]'))previousFocus=e.target;};
     document.addEventListener('focusin',remember,true);
@@ -20,6 +30,7 @@
       background.delete(el);
     }
     function sync(){
+      dismissClassicTip();
       const active=new Set();let reconnect=false;
       for(const loader of document.querySelectorAll(loaderSelector)){
         const dialog=loader.closest('[role=dialog]');

@@ -6,7 +6,7 @@ async function bridge({saved=true,fail=false,mode='memory',live=false,liveSaved=
   const read=new Promise(resolve=>{resolveRead=resolve;});
   const document={addEventListener:(name,cb)=>{listeners[name]=cb;},dispatchEvent:e=>{events.push(e);}};
   const ctx={document,window:{top:{location:{pathname:live?'/VDNS123/':'/recording/',reload(){reloads++;}}}},CustomEvent:class{constructor(type,options){this.type=type;this.detail=options?.detail;}},chrome:{storage:{onChanged:{addListener(cb){storageCb=cb;}},local:{get:()=>fail?Promise.reject(Error('storage')):read}}}};
-  vm.runInNewContext(fs.readFileSync(path.join(root,'state-bridge.js'),'utf8'),ctx);
+  vm.runInNewContext(['chat-layout.js','state-bridge.js'].map(name=>fs.readFileSync(path.join(root,name),'utf8')).join('\n'),ctx);
   resolveRead({enabled:saved,liveEnabled:liveSaved,audioMode:mode});await settle();
   return {events,get reloads(){return reloads;},change(value,area='local'){storageCb({enabled:{newValue:value}},area);},changeLive(value){storageCb({liveEnabled:{newValue:value}},'local');},changeMode(value){storageCb({audioMode:{newValue:value}},'local');},request(){listeners['vadana-plus-state-request']();}};
 }

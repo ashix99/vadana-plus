@@ -50,3 +50,37 @@ html[data-vp-boot], html[data-vp-boot] body,
 [data-vp-boot] :is([class*=playRecordingText--], [class*=loadingScreen], [class*=connectCurtain--]) {
   font-family: var(--vp-font-family) !important;
 }
+
+/* The Adobe launcher belongs to the host, before the classroom iframe exists. */
+[data-vp-boot] #meetingPagesGuideDiv :is(
+  .connect-title, .meeting-name, .message-1, .message-2, .instruction-heading
+) {
+  color:var(--vp-fg) !important;
+  font-family:var(--vp-font-family) !important;
+}
+[data-vp-boot] #meetingPagesGuideDiv :is(
+  .loading-text, .forced-addin-message, .normal-message, .flash-launch-instructions,
+  .normal-message :is(span, m, u), .message-div, .downloaded-message-div-1
+) {
+  background-color:transparent !important;
+  color:var(--vp-muted) !important;
+  font-family:var(--vp-font-family) !important;
+}
+[data-vp-boot] #meetingPagesGuideDiv :is(.anchor-link, .normal-message a:not(.button-style)) {
+  color:var(--vp-accent) !important;
+  font-family:var(--vp-font-family) !important;
+  text-underline-offset:3px;
+}
+[data-vp-boot] #meetingPagesGuideDiv .button-style {
+  font-family:var(--vp-font-family) !important;
+  background-color:var(--vp-accent) !important;
+  color:var(--vp-bg) !important;
+  border-color:transparent !important;
+}
+[data-vp-boot] #meetingPagesGuideDiv :is(.button-style, .anchor-link, .normal-message a):focus-visible {
+  outline:2px solid var(--vp-focus) !important;
+  outline-offset:3px;
+}
+[data-vp-boot] #meetingPagesGuideDiv .after-download-instructions {
+  border-color:var(--vp-border) !important;
+}

@@ -6,7 +6,8 @@
     ['back','پرش به عقب',['ArrowLeft','KeyA']],['forward','پرش به جلو',['ArrowRight','KeyD']],
     ['speedUp','سرعت بیشتر',['ArrowUp','KeyW']],['speedDown','سرعت کمتر',['ArrowDown','KeyS']],
     ['volumeUp','صدای بلندتر',['KeyI']],['volumeDown','صدای کمتر',['KeyK']],
-    ['playPause','پخش و مکث',['Space']]
+    ['playPause','پخش و مکث',['Space']],
+    ['followChat','برگشت به پیام جاری',['KeyP']]
   ];
   const validCode=code=>typeof code==='string'&&/^(?:Key[A-Z]|Digit[0-9]|Arrow(?:Left|Right|Up|Down)|Home|End|PageUp|PageDown|Space)$/.test(code);
   const keyLabel=code=>({ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Space:'Space'}[code]||code.replace(/^(Key|Digit)/,''));
@@ -27,6 +28,10 @@
         for(const [name,,[arrow,letter]] of actions.slice(0,2)){
           if(saved[name]?.length===1&&saved[name][0]===arrow&&!assigned.has(letter))saved[name].push(letter);
         }
+      }
+      if(saved && typeof saved==='object' && saved.followChat===undefined){
+        const taken=Object.values(saved).some(keys=>Array.isArray(keys)&&keys.includes('KeyP'));
+        saved.followChat=taken?[]:defaultKeys().followChat;
       }
       if(saved&&actions.every(([name])=>Array.isArray(saved[name]))){
         const used=new Set();
@@ -137,6 +142,7 @@
       }
       if(panel.hidden||!details.open)capturing=undefined;
       if(event.defaultPrevented||editing(target)||!panel.hidden)return;
+      if(code==='Space'&&target?.closest?.('.vp-chat-follow-tools button'))return;
       if(code==='Space'&&target?.closest?.('a, summary, button, [role=button]')&&
         !target.closest('#playBar, #vadana-plus, .vp-chat-search-toggle, #vp-recording-chat, [data-vp-pod=share], #play-recording-shim-button'))return;
       const entry=actions.find(([name])=>keys[name].includes(code));
@@ -146,7 +152,7 @@
       event.preventDefault();event.stopImmediatePropagation();
       if(event.repeat)return;
       stopRepeat();
-      if(name==='playPause'){capturedKey=code;run(name);return;}
+      if(name==='playPause'||name==='followChat'){capturedKey=code;run(name);return;}
       const owner=target?.ownerDocument||document;
       const interval=name==='back'||name==='forward'?250:125;
       held=code;run(name);

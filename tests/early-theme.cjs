@@ -5,7 +5,13 @@ async function run({enabled=true,dark=true,live=false,frame=false,cached,readFai
   if(cached!==undefined)cache.set('vadana-plus-boot-'+(live?'liveEnabled':'enabled'),String(cached));
   const root={setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],style:{setProperty:(k,v)=>props[k]=v,removeProperty:k=>delete props[k]}};
   const ctx={document:{documentElement:root,addEventListener:(k,fn)=>listeners[k]=fn},window:{top:{location:{pathname:live?'/VDNS123/':'/recording/'}},addEventListener:(k,fn)=>listeners[k]=fn},location:{pathname:frame?'/common/meetinghtml/index.html':'/recording/',search:'?session=fixture'},URLSearchParams,MutationObserver:class{observe(){}disconnect(){}},localStorage:{getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v)},chrome:{storage:{local:{get:async()=>{if(readFail)throw Error();return{enabled,liveEnabled:enabled};}},onChanged:{addListener:fn=>callback=fn}}}};
+  ctx.CustomEvent=class {constructor(type,{detail}){this.type=type;this.detail=detail;}};
+  ctx.document.getElementById=()=>null;
+  ctx.document.querySelector=()=>null;
+  let browserEntry;
+  ctx.document.dispatchEvent=e=>{if(e.type==='vp-entry-ready')browserEntry=e.detail;};
   vm.runInNewContext(source,ctx);const initial=attrs['data-vp-boot'];await new Promise(r=>setImmediate(r));
+  assert.equal(browserEntry,frame?undefined:enabled&&!readFail);
   return {attrs,props,initial,toggle(v){callback({[live?'liveEnabled':'enabled']:{newValue:v}},'local');},theme(value){cache.set('vadana-plus-v1',JSON.stringify(value));listeners['vadana-plus-theme-changed']();}};
 }
 (async()=>{

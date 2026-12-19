@@ -46,7 +46,8 @@
     function setWidth(px) {
       const range = limits();
       settings[columns ? "columnsRatio" : "sideRatio"] = Math.max(range.min, Math.min(range.max, px)) / window.innerWidth;
-      save(); sync();
+      if (!drag) save();
+      sync();
     }
     function setVar(pod, name, value) {
       if (pod.style.getPropertyValue(name) !== value) pod.style.setProperty(name, value);
@@ -323,7 +324,7 @@
       if (!drag || (event?.pointerId !== undefined && event.pointerId !== drag.id)) return;
       const {id,grip} = drag; drag = undefined; root.classList.remove('vp-resizing','vp-resizing-rows');
       if (grip.hasPointerCapture(id)) grip.releasePointerCapture(id);
-      if (grip === rowHandle) save();
+      save();
     }
     function sync() { if (!dead) { applyColors(); syncGeometry(); } }
     return { mount, sync, destroy() {
